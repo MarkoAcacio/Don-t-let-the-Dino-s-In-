@@ -43,14 +43,13 @@ function CustomerManager:_Tick(dt: number)
 			continue
 		end
 		local timer = (self._timers[pad] or 0) + dt
-		if timer >= CustomerConfig.EatInterval then
+		local level = LevelConfig.Levels[DataManager:Get(owner, "Level")] or LevelConfig.Levels[1]
+		-- A loop, so a long tick (server hitch) still eats and pays everything that was due.
+		while timer >= CustomerConfig.EatInterval and ZoneManager:TakeCount(pad, 1) > 0 do
 			timer -= CustomerConfig.EatInterval
-			local level = LevelConfig.Levels[DataManager:Get(owner, "Level")] or LevelConfig.Levels[1]
-			if ZoneManager:TakeCount(pad, 1) > 0 then
-				CashManager:AddToPile(owner, level.ProductValue * CashManager:GetCashMultiplier(owner))
-			end
+			CashManager:AddToPile(owner, level.ProductValue * CashManager:GetCashMultiplier(owner))
 		end
-		self._timers[pad] = timer
+		self._timers[pad] = if Pads.GetCount(pad) > 0 then timer else nil
 	end
 end
 

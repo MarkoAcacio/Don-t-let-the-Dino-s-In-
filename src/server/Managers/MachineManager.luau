@@ -46,14 +46,13 @@ function MachineManager:_Tick(dt: number)
 			continue
 		end
 		local timer = (self._timers[input] or 0) + dt
-		if timer >= machine.CookTime then
+		local output = self:_FindOutput(input)
+		-- A loop, so a long tick (server hitch) still cooks every item that was due.
+		while output and timer >= machine.CookTime and ZoneManager:TakeCount(input, 1) > 0 do
 			timer -= machine.CookTime
-			local output = self:_FindOutput(input)
-			if output and ZoneManager:TakeCount(input, 1) > 0 then
-				ZoneManager:AddCount(output, 1)
-			end
+			ZoneManager:AddCount(output, 1)
 		end
-		self._timers[input] = timer
+		self._timers[input] = if Pads.GetCount(input) > 0 then timer else nil
 	end
 end
 

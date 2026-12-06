@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local Packages = ReplicatedStorage.Packages
 local BridgeNet2 = require(Packages.BridgeNet2)
+local Signal = require(Packages.Signal)
 local Spr = require(Packages.Spr)
 local Trove = require(Packages.Trove)
 
@@ -28,6 +29,13 @@ local Assets = ReplicatedStorage:WaitForChild("Assets")
 
 -- Runs the carry stack locally so pickups feel instant (user's call); the server checks every deposit and pickup.
 local CarryController = {
+	-- Juice hooks (sounds/VFX in M9). (item, amount): items joined the stack (before the server confirms a pickup).
+	ItemPickedUp = Signal.new() :: Signal.Signal<string, number>,
+	-- (pad, item, amount): the stack was dropped on a machine input or table.
+	ItemDeposited = Signal.new() :: Signal.Signal<BasePart, string, number>,
+	-- (pad, item): stepped on a pad that doesn't take the item you carry.
+	WrongItem = Signal.new() :: Signal.Signal<BasePart, string>,
+
 	_item = nil :: string?,
 	_visuals = {} :: { BasePart },
 	-- Bumped on every reset, so a late pickup reply can't edit a newer stack.
@@ -39,6 +47,9 @@ local CarryController = {
 	_templates = {} :: { [string]: { BasePart } },
 	_characterTrove = Trove.new(),
 	_holdTrack = nil :: AnimationTrack?,
+	_maxLabel = nil :: Attachment?,
+	-- The pad already flashed for the wrong item, so standing on it flashes once.
+	_flashedPad = nil :: BasePart?,
 	_depositBridge = nil :: any,
 	_pickupBridge = nil :: any,
 	_dropBridge = nil :: any,
@@ -142,20 +153,64 @@ function CarryController:_LoadHold(character: Model)
 	self._characterTrove:Add(track)
 	self._characterTrove:Add(animation)
 	self._holdTrack = track
-	self:_UpdateHold()
+	self:_OnStackChanged()
 end
 
-function CarryController:_UpdateHold()
+-- Hold pose while carrying, "MAX" above a full stack.
+function CarryController:_OnStackChanged()
+	local count = #self._visuals
 	local track = self._holdTrack
-	if not track then
+	if track then
+		if count > 0 and not track.IsPlaying then
+			track:Play(CarryConfig.HoldFadeTime)
+		elseif count == 0 and track.IsPlaying then
+			track:Stop(CarryConfig.HoldFadeTime)
+		end
+	end
+
+	local full = count >= CarryConfig.Capacity
+	local label = self._maxLabel
+	if not full then
+		if label then
+			(label:FindFirstChildOfClass("BillboardGui") :: BillboardGui).Enabled = false
+		end
 		return
 	end
-	local holding = #self._visuals > 0
-	if holding and not track.IsPlaying then
-		track:Play(CarryConfig.HoldFadeTime)
-	elseif not holding and track.IsPlaying then
-		track:Stop(CarryConfig.HoldFadeTime)
+	local root = self:_GetRoot()
+	if not root then
+		return
 	end
+	if not label or label.Parent ~= root then
+		label = self:_CreateMaxLabel(root)
+	end
+	local top = (self._visuals[count]:GetAttribute("NextBase") :: number?) or 0
+	label.Position = Vector3.new(CarryConfig.StackOffset.X, top + CarryConfig.MaxLabelHeight, CarryConfig.StackOffset.Z);
+	(label:FindFirstChildOfClass("BillboardGui") :: BillboardGui).Enabled = true
+end
+
+function CarryController:_CreateMaxLabel(root: BasePart): Attachment
+	local attachment = self._characterTrove:Add(Instance.new("Attachment"))
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(90, 36)
+	gui.AlwaysOnTop = true
+	gui.Enabled = false
+	gui.Adornee = attachment
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	-- The default TextLabel font at weight Black, like the HUD (user's call).
+	text.FontFace = Font.new(text.FontFace.Family, Enum.FontWeight.Heavy)
+	text.TextScaled = true
+	text.TextColor3 = Color3.new(1, 1, 1)
+	text.Text = "MAX"
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.Parent = text
+	text.Parent = gui
+	gui.Parent = attachment
+	attachment.Parent = root
+	self._maxLabel = attachment
+	return attachment
 end
 
 -- A fresh unanchored, non-colliding copy of an item's visual. Nil if the asset is missing.
@@ -228,6 +283,7 @@ function CarryController:_Step(dt: number)
 	end
 	if pad ~= self._lastPad then
 		self._lastPad = pad
+		self._flashedPad = nil
 		-- Full timer, so the first item comes the moment you step on.
 		self._pickupTimer = CarryConfig.PickupInterval
 	end
@@ -261,8 +317,14 @@ function CarryController:_Step(dt: number)
 		if not self._pending and item and (self._item == nil or self._item == item) and want > 0 then
 			self:_RequestPickup(pad, item, want, root)
 		end
-	elseif count > 0 and self._item ~= nil and Pads.GetInputItem(pad, level) == self._item then
-		self:_Deposit(pad)
+	elseif count > 0 and self._item ~= nil then
+		local accepts = Pads.GetInputItem(pad, level)
+		if accepts == self._item then
+			self:_Deposit(pad)
+		elseif accepts ~= nil and self._flashedPad ~= pad then
+			self._flashedPad = pad
+			self:_FlashWrong(pad, self._item)
+		end
 	end
 end
 
@@ -296,8 +358,29 @@ function CarryController:_RequestPickup(pad: BasePart, item: string, want: numbe
 	end)
 end
 
+-- Client-only red flash on the pad (and its table); nothing moves.
+function CarryController:_FlashWrong(pad: BasePart, item: string)
+	local _, tableModel = Pads.GetSurface(pad)
+	local highlight = Instance.new("Highlight")
+	highlight.Adornee = tableModel or pad
+	highlight.FillColor = CarryConfig.WrongFlashColor
+	highlight.OutlineColor = CarryConfig.WrongFlashColor
+	highlight.FillTransparency = 0.4
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.Parent = pad
+	local fade = TweenService:Create(highlight, TweenInfo.new(CarryConfig.WrongFlashTime), { FillTransparency = 1, OutlineTransparency = 1 })
+	fade.Completed:Once(function()
+		highlight:Destroy()
+	end)
+	fade:Play()
+	self.WrongItem:Fire(pad, item)
+end
+
 function CarryController:_Deposit(pad: BasePart)
-	self._depositBridge:Fire({ Pad = pad, Count = #self._visuals })
+	local item = self._item :: string
+	local amount = #self._visuals
+	self._depositBridge:Fire({ Pad = pad, Count = amount })
+	self.ItemDeposited:Fire(pad, item, amount)
 	local firstSlot = MachineController:GetShownCount(pad) + 1
 	MachineController:ExpectIncoming(pad, #self._visuals)
 	for index, visual in self._visuals do
@@ -327,7 +410,7 @@ function CarryController:_Deposit(pad: BasePart)
 	end
 	self._visuals = {}
 	self._item = nil
-	self:_UpdateHold()
+	self:_OnStackChanged()
 end
 
 -- Drops the stack to switch items: the top DropMax tumble to the ground with physics and fade after a while.
@@ -384,7 +467,7 @@ function CarryController:_Drop(root: BasePart)
 	end
 	self._visuals = {}
 	self._item = nil
-	self:_UpdateHold()
+	self:_OnStackChanged()
 end
 
 -- Adds items to the top of the stack; with `from`, each flies there from that part's top, one after another.
@@ -437,7 +520,8 @@ function CarryController:_Add(item: string, amount: number, root: BasePart, from
 		end
 		table.insert(self._visuals, visual)
 	end
-	self:_UpdateHold()
+	self.ItemPickedUp:Fire(item, amount)
+	self:_OnStackChanged()
 end
 
 function CarryController:_RemoveTop(amount: number)
@@ -449,7 +533,7 @@ function CarryController:_RemoveTop(amount: number)
 	if #self._visuals == 0 then
 		self._item = nil
 	end
-	self:_UpdateHold()
+	self:_OnStackChanged()
 end
 
 function CarryController:_Reset()
@@ -458,6 +542,8 @@ function CarryController:_Reset()
 	end
 	self._characterTrove:Clean()
 	self._holdTrack = nil
+	self._maxLabel = nil
+	self._flashedPad = nil
 	self._visuals = {}
 	self._item = nil
 	self._generation += 1

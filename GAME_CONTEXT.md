@@ -65,8 +65,13 @@ Key mechanics (details in the GDD §5):
   items start in front of you at HRP height and fall with physics at 0.15× gravity, tossed and spinning, and shrink away after 4 s; the rest vanish. Dropped
   items are client-only, in collision group `DroppedItems`, which doesn't collide with `Characters` (the local
   character's parts are put in it on the client). Bridge `CarryDrop` empties the server budget.
+  **Wrong item** on a machine input or table: the pad (and its table) flashes red for 0.4 s, nothing moves.
+  **Full stack:** "MAX" above the stack at `CarryConfig.Capacity`.
+  **Juice hooks (no effects yet, M9):** `CarryController.ItemPickedUp`, `.ItemDeposited`, `.WrongItem`,
+  `MachineController.CookFinished`, `CashTowerController.CashCollected`.
 - **Items:** `Chicken` (coop, `Assets.BaseColored`), `RawMeat` (butchered, `Assets.Models.RawChicken`), `Cooked`
-  (same `RawChicken` model until a cooked model exists, user's call). In M2 the grill takes `Chicken` directly
+  (`Assets.Models.CookedSkewer`: one grill skewer, stick + 3 meat cubes unioned into one part, so raw and cooked
+  differ at a glance). In M2 the grill takes `Chicken` directly
   (no stump yet); switch `MachineConfig.Grill.Input` to `RawMeat` when the stump ships.
 - **Cash pile:** on leave, whatever is on the pile is added to the saved wallet automatically (user's call, 2026-12-13).
 - **Unlock pads:** partial payments persist per pad in `LevelState.PadProgress` (user's call, 2026-12-13).
@@ -209,13 +214,13 @@ into the project file.
 | 4 | Bridges | `shared/Bridges.luau` | | | built (empty) |
 | 5 | Loading screen | — | `first/LoadingScreen` | | built (2026-12-06), not playtested |
 | 6 | Debug commands | `CmdrManager` | `CmdrController` | `CmdrConfig` | built (`givecash`, `wipedata`), not playtested |
-| 7 | Zone/Pad framework | `ZoneManager` | (in `CarryController`) | `ZoneConfig` | built (M2, solo-tested): tagged pads, one 10 Hz server tick, owner check, `Count` attribute; shared rules in `shared/Pads.luau` |
-| 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | built (M2, solo-tested): client stack on your back, server budget checks deposits/pickups |
-| 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | built (M2): free chicken every 0.12 s; no coop VFX |
-| 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill built (M2, solo-tested): input → 0.4 s/item → output (was 1.5, "really slow", user); Spr table pop + sparkle burst on cook |
-| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` (M3) | `CustomerConfig` | tables built (M2): eat 1 per 2 s, pay the pile; no dinos yet |
+| 7 | Zone/Pad framework | `ZoneManager` | (in `CarryController`) | `ZoneConfig` | done (M2): tagged pads indexed by plot and type, one 10 Hz server tick, owner check (verified: another plot's pads refuse pickup and deposit), `Count` attribute; shared rules in `shared/Pads.luau` |
+| 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
+| 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
+| 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill done (M2): input → 0.4 s/item → output (was 1.5, "really slow", user), catches up after hitches; skewer visual; Spr table pop + sparkle burst on cook |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` (M3) | `CustomerConfig` | tables done (M2): eat 1 per 2 s, pay the pile; no dinos yet (M3) |
 | 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | not started |
-| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | built (M2, solo-tested): walk the strip to collect; pile → wallet on leave (untested, Studio can't save); bill stacks on pile and back |
+| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect; pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
 | 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | not started |
 | 15 | Multiplier calc | `CashManager:GetCashMultiplier` | — | `EconomyConfig` | built (M2): no terms yet, always 1, cap 10 |
 | 16 | Levels/camps | `LevelManager` | `LevelController` | `LevelConfig` | not started |
@@ -237,7 +242,7 @@ into the project file.
 | 36 | Shop UI + pathways | | | | not started |
 | 37 | Contextual offers | | | | not started |
 | 38 | Analytics funnels | | | | not started |
-| 39 | HUD | — | `HudController` | | cash label only (M2); font = default TextLabel family, weight Black |
+| 39 | HUD | — | `HudController` | | cash label done (M2); font = default TextLabel family, weight Black; rest of the HUD later |
 | 40 | Audio and juice | | | | not started |
 | 41 | Mobile pass | | | | not started |
 | 42 | Camera (top-down follow, zoom limits, occlusion fade) | — | `CameraController` | `CameraConfig` | built: follow + zoom, looks from the back toward the fence (flipped 2026-12-13); occlusion fade waits for M9 |
@@ -293,6 +298,11 @@ walking the strip. The table (1 per 2 s) is the bottleneck, which is what makes 
 Gaps: cooked food uses the raw-chicken model (raw and cooked look the same); wrong item on a pad does nothing, with no
 feedback (GDD §5.1 wants a red flash + "nope"); no "full" indicator on the stack; $40 shows as a single bill on the back;
 carry hold pose not published; save, rejoin, pile → wallet on leave and the second-player pad check are untested.
+**Fixed 2026-12-07:** skewer model for cooked food; red flash on a wrong item; "MAX" on a full stack; log-scale tower
+($40 = 7 bills). Verified: solo lap ($75 → $115), pile → wallet on leave and save/reload (Cash 75 /
+TotalCashEarned 75), another plot's pads refuse pickup and deposit (forced from the client in solo Play; a real
+2-player Test → Clients and Servers run is still worth doing). **Still open:** hold pose needs the published id;
+food on tables/machines is lost when you leave (only the pile converts; decide whether tables pay out too).
 
 ## Open questions [DECIDE]
 
@@ -314,6 +324,11 @@ carry hold pose not published; save, rejoin, pile → wallet on leave and the se
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: M2 finished. Cooked = grill skewer (`Assets.Models.CookedSkewer`), wrong-item flash, MAX label,
+  log-scale cash tower, juice signals. Code review fixes: per-bridge rate limits, deposit budget always cleared,
+  deposit recheck re-validates after its wait (and no longer grows the trove), cook/eat catch up after hitches,
+  pads indexed by type. Verified save/leave/reload and the other-plot pad refusal. Place v59.
 
 - 2026-12-06: Pen chickens animated and wandering (`CreatureController`, `CreatureConfig`, tag `PenChicken`);
   streaming tightened (target 128, opportunistic stream-out, pens/chickens Atomic). Carry stack's bottom at the

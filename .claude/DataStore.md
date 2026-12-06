@@ -131,13 +131,17 @@ DataController:Observe(key, fn(value)) -> connection   -- fires now (or on load)
 
 ### Where data is shown
 
-Nothing yet (HUD is M9; leaderstats show `Cash`).
+- `HudController`: `Cash` label (top centre), via `DataController:Observe("Cash")`.
+- `CashTowerController`: bill tower on your back from `Cash` (log scale, `EconomyConfig.TowerBillsPerDecade`).
+- leaderstats show `Cash`.
 
 ### Where Cash changes
 
 | Source | Change | Notes |
 | --- | --- | --- |
 | Cmdr `givecash <player> <amount>` (admin) | `+ amount` | Positive whole numbers only; the player must be in this server with data loaded. Does not touch `TotalCashEarned`. |
+| `CashManager` collect (walk the `CashPile` strip) | `+ pile` on `Cash` and `TotalCashEarned` | The pile is server state per player (not saved), filled by tables at `ProductValue × GetCashMultiplier`. |
+| `CashManager` on leave (`DataManager.PlayerLeaving`) | `+ pile` on `Cash` and `TotalCashEarned` | Pile → wallet on leave (user's call). Verified 2026-12-07: $15 pile + $60 wallet saved as Cash 75 / TotalCashEarned 75. Food still on tables or machines is lost on leave (not saved). |
 
 `Reconcile` recurses into nested tables, so **never remove a key that exists in a nested Template table**: it comes
 back with its default on the next join.
@@ -158,6 +162,9 @@ updated by `DataManager:Set`, destroyed with the player's data. Keys listed ther
 template (asserted on server start).
 
 ## Changelog
+
+- 2026-12-07 — M2: `CashManager` writes `Cash` + `TotalCashEarned` on pile collect and pile → wallet on leave
+  (`PlayerLeaving`). No template changes. Save, leave and reload verified in Studio with API access on.
 
 - 2026-12-06 — Initial setup, copied from Lugawan: ProfileStore store `PlayerData`, GDD §11 launch template, `Cash`
   leaderstat, DataManager (Get, GetData, Set, Increment, Wipe, IsLoaded, WaitForLoaded, PlayerLoaded, DataChanged),

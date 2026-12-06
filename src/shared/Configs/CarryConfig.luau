@@ -21,8 +21,8 @@ local CarryConfig = {
 	Items = table.freeze({
 		Chicken = table.freeze({ Asset = "BaseColored", Size = 1.6 }),
 		RawMeat = table.freeze({ Asset = "Models.RawChicken", Size = 1.3 }),
-		-- No cooked model yet (user's call: reuse RawChicken).
-		Cooked = table.freeze({ Asset = "Models.RawChicken", Size = 1.3 }),
+		-- One grill skewer (stick + 3 meat cubes unioned into one part), so raw and cooked differ at a glance.
+		Cooked = table.freeze({ Asset = "Models.CookedSkewer", Size = 1.8 }),
 	}),
 
 	-- Bottom of the stack in the character's HumanoidRootPart space (-Z = in front); Y 0 = the HRP's own height.
@@ -55,6 +55,11 @@ local CarryConfig = {
 	-- Collision groups registered in the place: dropped items don't collide with characters.
 	DropCollisionGroup = "DroppedItems",
 	CharacterCollisionGroup = "Characters",
+	-- Wrong item on a pad (GDD §5.1): the pad flashes this colour for this long, and nothing moves.
+	WrongFlashColor = Color3.fromRGB(255, 60, 60),
+	WrongFlashTime = 0.4,
+	-- "MAX" shown this many studs above the top of a full stack.
+	MaxLabelHeight = 1.2,
 	-- Spr spring for an item popping onto the stack.
 	PopDamping = 0.5,
 	PopFrequency = 4,

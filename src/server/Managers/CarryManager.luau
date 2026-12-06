@@ -23,7 +23,8 @@ type Budget = { Item: string?, Amount: number }
 
 local CarryManager = {
 	_budgets = {} :: { [Player]: Budget },
-	_lastRequest = {} :: { [Player]: number },
+	-- Per player, per bridge, so a drop and the pickup right after it don't limit each other.
+	_lastRequest = {} :: { [Player]: { [string]: number } },
 	_troves = {} :: { [Player]: Trove.Trove },
 }
 
@@ -77,9 +78,8 @@ function CarryManager:OnStart()
 		self:_OnDeposit(player, content)
 	end)
 	BridgeNet2.ReferenceBridge(Bridges.CarryDrop):Connect(function(player: Player)
-		-- Only ever empties the player's own budget, so it needs no payload checks or rate limit (and a pickup
-		-- usually follows on the next frame, which the limit would refuse).
-		if self._budgets[player] then
+		-- Only ever empties the player's own budget, so it needs no payload checks.
+		if self._budgets[player] and not self:_IsRateLimited(player, Bridges.CarryDrop) then
 			self._budgets[player] = { Item = nil, Amount = 0 }
 		end
 	end)
@@ -102,12 +102,14 @@ function CarryManager:_OnPlayerAdded(player: Player)
 	end)
 end
 
-function CarryManager:_IsRateLimited(player: Player): boolean
+function CarryManager:_IsRateLimited(player: Player, bridge: string): boolean
 	local now = os.clock()
-	if now - (self._lastRequest[player] or 0) < CarryConfig.RequestInterval then
+	local last = self._lastRequest[player] or {}
+	self._lastRequest[player] = last
+	if now - (last[bridge] or 0) < CarryConfig.RequestInterval then
 		return true
 	end
-	self._lastRequest[player] = now
+	last[bridge] = now
 	return false
 end
 
@@ -133,14 +135,18 @@ function CarryManager:_AccrueSources(dt: number)
 end
 
 function CarryManager:_OnDeposit(player: Player, content: any)
-	local pad, count = readRequest(content)
 	local budget = self._budgets[player]
-	if not pad or not count or not budget or self:_IsRateLimited(player) then
+	if not budget then
 		return
 	end
-	local item = budget.Item
-	-- A deposit means the client's stack is now empty, whatever we credit; this also clears any drift.
+	-- A deposit means the client's stack is now empty, whatever we credit; reset before any early return so a
+	-- refused deposit can't leave a budget the client no longer matches.
 	self._budgets[player] = { Item = nil, Amount = 0 }
+	local pad, count = readRequest(content)
+	local item = budget.Item
+	if not pad or not count or self:_IsRateLimited(player, Bridges.CarryDeposit) then
+		return
+	end
 
 	local amount = math.min(count, math.floor(budget.Amount), CarryConfig.Capacity)
 	if not item or amount <= 0 or Pads.GetInputItem(pad, getLevel(player)) ~= item then
@@ -150,21 +156,23 @@ function CarryManager:_OnDeposit(player: Player, content: any)
 		ZoneManager:AddCount(pad, amount)
 		return
 	end
-	-- The server sees the character a moment late; give it one more look before refusing.
-	local trove = self._troves[player]
-	if trove then
-		trove:Add(task.delay(CarryConfig.DepositRecheckDelay, function()
-			if player.Parent == Players and ZoneManager:IsOnPad(player, pad) then
-				ZoneManager:AddCount(pad, amount)
-			end
-		end))
-	end
+	-- The server sees the character a moment late; give it one more look before refusing. Not in the player's
+	-- trove (it would collect a dead thread per deposit); everything it needs is re-checked after the wait.
+	local character = player.Character
+	task.delay(CarryConfig.DepositRecheckDelay, function()
+		if player.Parent ~= Players or player.Character ~= character then
+			return
+		end
+		if Pads.GetInputItem(pad, getLevel(player)) == item and ZoneManager:IsOnPad(player, pad) then
+			ZoneManager:AddCount(pad, amount)
+		end
+	end)
 end
 
 function CarryManager:_OnPickup(player: Player, content: any): number
 	local pad, count = readRequest(content)
 	local budget = self._budgets[player]
-	if not pad or not count or not budget or self:_IsRateLimited(player) then
+	if not pad or not count or not budget or self:_IsRateLimited(player, Bridges.CarryPickup) then
 		return 0
 	end
 	if Pads.GetType(pad) ~= "MachineOutput" or not ZoneManager:IsOnPad(player, pad) then

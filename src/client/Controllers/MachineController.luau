@@ -4,6 +4,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Packages = ReplicatedStorage.Packages
+local Signal = require(Packages.Signal)
 local Spr = require(Packages.Spr)
 local Trove = require(Packages.Trove)
 
@@ -26,6 +27,9 @@ type State = {
 -- Shows the items on every counted pad (grill input, output table, feeding tables), pops a table with Spr when food
 -- lands on it, and bursts sparkles when an item finishes cooking.
 local MachineController = {
+	-- Juice hook (sounds/VFX in M9). (outputPad): a machine finished an item (any streamed-in plot).
+	CookFinished = Signal.new() :: Signal.Signal<BasePart>,
+
 	_troves = {} :: { [Instance]: Trove.Trove },
 	_states = {} :: { [Instance]: State },
 }
@@ -195,6 +199,7 @@ function MachineController:_Watch(pad: Instance)
 
 		-- Deliveries pop as each item lands (CarryController); only cooking pops from the count.
 		if cooked then
+			self.CookFinished:Fire(pad)
 			pop()
 			if burst then
 				burst:Emit(MachineConfig.CookBurst)

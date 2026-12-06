@@ -24,6 +24,7 @@ local ZoneManager = {
 
 	_padsByPlot = {} :: { [Model]: { BasePart } },
 	_plotByPad = {} :: { [BasePart]: Model },
+	_padsByType = {} :: { [string]: { BasePart } },
 	_current = {} :: { [Player]: BasePart },
 }
 
@@ -72,16 +73,9 @@ function ZoneManager:GetPlotOf(pad: BasePart): Model?
 	return self._plotByPad[pad]
 end
 
+-- Every plot's pads of a type. The live index: read it, don't change it.
 function ZoneManager:GetPadsOfType(padType: string): { BasePart }
-	local result = {}
-	for _, pads in self._padsByPlot do
-		for _, pad in pads do
-			if Pads.GetType(pad) == padType then
-				table.insert(result, pad)
-			end
-		end
-	end
-	return result
+	return self._padsByType[padType] or {}
 end
 
 -- The pad in their own plot the player stood on at the last tick.
@@ -151,6 +145,12 @@ function ZoneManager:_AddPad(pad: Instance)
 	local pads = self._padsByPlot[plot] or {}
 	self._padsByPlot[plot] = pads
 	table.insert(pads, pad)
+	local padType = Pads.GetType(pad)
+	if padType then
+		local ofType = self._padsByType[padType] or {}
+		self._padsByType[padType] = ofType
+		table.insert(ofType, pad)
+	end
 end
 
 function ZoneManager:_RemovePad(pad: Instance)
@@ -159,10 +159,11 @@ function ZoneManager:_RemovePad(pad: Instance)
 		return
 	end
 	self._plotByPad[pad :: BasePart] = nil
-	local pads = self._padsByPlot[plot]
-	local index = table.find(pads, pad :: BasePart)
-	if index then
-		table.remove(pads, index)
+	for _, list in { self._padsByPlot[plot], self._padsByType[Pads.GetType(pad) or ""] } do
+		local index = list and table.find(list, pad :: BasePart)
+		if index then
+			table.remove(list, index)
+		end
 	end
 end
 
