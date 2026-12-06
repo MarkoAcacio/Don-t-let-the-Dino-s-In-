@@ -29,6 +29,11 @@ function Pads.GetCount(pad: Instance): number
 	return (pad:GetAttribute(ZoneConfig.CountAttribute) :: number?) or 0
 end
 
+-- A table pad is the table itself (it holds the stock); food reaches it from the cash strip, never by standing there.
+function Pads.IsStandable(pad: Instance): boolean
+	return Pads.GetType(pad) ~= "Table"
+end
+
 function Pads.Contains(pad: BasePart, position: Vector3, slack: number): boolean
 	local margin = ((pad:GetAttribute(ZoneConfig.MarginAttribute) :: number?) or ZoneConfig.DefaultMargin) + slack
 	local offset = pad.CFrame:PointToObjectSpace(position)

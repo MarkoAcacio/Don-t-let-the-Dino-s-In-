@@ -11,6 +11,7 @@ local Trove = require(Packages.Trove)
 
 local Shared = ReplicatedStorage.Shared
 local Pads = require(Shared.Pads)
+local CreatureConfig = require(Shared.Configs.CreatureConfig)
 local CustomerConfig = require(Shared.Configs.CustomerConfig)
 local LevelConfig = require(Shared.Configs.LevelConfig)
 local PlotConfig = require(Shared.Configs.PlotConfig)
@@ -23,44 +24,95 @@ local player = Players.LocalPlayer
 local Dinosaurs = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Dinosaurs")
 
 type Dino = {
-	Model: Model,
-	-- Standing spot behind the fence, facing the camp.
+	Part: BasePart,
+	-- Standing spot behind the fence, facing the camp; pressing moves it forward by up to Press studs.
 	Home: CFrame,
-	-- Where it eats during a break (in front of a feeding table), facing the table.
-	Feed: CFrame?,
+	Press: number,
+	-- The part's offset from the dino's pose (template pivot and scale baked in).
+	Offset: CFrame,
 	Phase: number,
+	Eats: boolean,
 }
 
 type Crowd = {
 	Plot: Model,
+	Species: string,
 	Dinos: { Dino },
-	BrokenAt: number,
+	Parts: { BasePart },
+	CFrames: { CFrame },
+	Animate: boolean,
 	Trove: Trove.Trove,
 }
 
--- The dinos behind each nearby camp's fence, drawn on this client only; they move with the camp's fence state.
-local CrowdController = {
-	_crowds = {} :: { [Model]: Crowd },
+type Species = {
+	Template: BasePart,
+	-- Part offset from the pose (bounding-box centre at ground, facing the template's LookVector).
+	Offset: CFrame,
+	Size: Vector3,
+	Pool: { BasePart },
 }
 
-local function smooth(alpha: number): number
-	local t = math.clamp(alpha, 0, 1)
-	return t * t * (3 - 2 * t)
+-- A horde of dinos behind each nearby camp's fence, client-only: pooled single parts moved with one BulkMoveTo per
+-- camp, never past the fence or a table (the front row only presses up to them). Camps beyond
+-- CreatureConfig.AnimateRadius are frozen.
+local CrowdController = {
+	_crowds = {} :: { [Model]: Crowd },
+	_species = {} :: { [string]: Species },
+	_folder = nil :: Folder?,
+}
+
+local function noise(t: number): number
+	return math.sin(t) * 0.6 + math.sin(t * 2.3 + 1.7) * 0.4
+end
+
+-- The plot-local outer (-Z) face of every part in `models`, as x-intervals: nothing may cross them.
+local function collectWalls(plotFrame: CFrame, models: { Instance }): { { number } }
+	local walls = {}
+	for _, model in models do
+		for _, part in model:GetDescendants() do
+			if not part:IsA("BasePart") then
+				continue
+			end
+			local cframe = plotFrame:ToObjectSpace(part.CFrame)
+			local size = part.Size
+			local halfX = (math.abs(cframe.RightVector.X) * size.X + math.abs(cframe.UpVector.X) * size.Y + math.abs(cframe.LookVector.X) * size.Z) / 2
+			local halfZ = (math.abs(cframe.RightVector.Z) * size.X + math.abs(cframe.UpVector.Z) * size.Y + math.abs(cframe.LookVector.Z) * size.Z) / 2
+			table.insert(walls, { cframe.X - halfX, cframe.X + halfX, cframe.Z - halfZ })
+		end
+	end
+	return walls
+end
+
+local function frontLimit(walls: { { number } }, x: number, halfWidth: number): number?
+	local limit: number? = nil
+	for _, wall in walls do
+		if wall[1] <= x + halfWidth and wall[2] >= x - halfWidth then
+			limit = math.min(limit or math.huge, wall[3])
+		end
+	end
+	return limit
 end
 
 function CrowdController:OnInit() end
 
 function CrowdController:OnStart()
+	local folder = Instance.new("Folder")
+	folder.Name = "DinoCrowds"
+	folder.Parent = Workspace
+	self._folder = folder
+
 	local sinceCheck = math.huge
 	RunService.Heartbeat:Connect(function(dt)
 		sinceCheck += dt
-		if sinceCheck >= 0.5 then
+		if sinceCheck >= CreatureConfig.CheckInterval then
 			sinceCheck = 0
 			self:_UpdateCrowds()
 		end
 		local now = os.clock()
 		for _, crowd in self._crowds do
-			self:_Animate(crowd, now)
+			if crowd.Animate then
+				self:_Animate(crowd, now)
+			end
 		end
 	end)
 end
@@ -78,109 +130,177 @@ function CrowdController:_UpdateCrowds()
 			continue
 		end
 		local claimed = plot:GetAttribute(ThreatConfig.StateAttribute) ~= nil
-		local near = (plot:GetPivot().Position - root.Position).Magnitude <= ThreatConfig.VisualRadius
+		local distance = (plot:GetPivot().Position - root.Position).Magnitude
 		local crowd = self._crowds[plot]
-		if claimed and near and not crowd then
-			self:_Build(plot)
-		elseif crowd and (not claimed or not near) then
+		if claimed and distance <= ThreatConfig.VisualRadius and not crowd then
+			crowd = self:_Build(plot)
+		elseif crowd and (not claimed or distance > ThreatConfig.VisualRadius) then
 			crowd.Trove:Destroy()
 			self._crowds[plot] = nil
+			crowd = nil
+		end
+		if crowd then
+			crowd.Animate = distance <= CreatureConfig.AnimateRadius
 		end
 	end
 end
 
-function CrowdController:_Build(plot: Model)
+function CrowdController:_GetSpecies(name: string): Species?
+	local species = self._species[name]
+	if species then
+		return species
+	end
+	local template = Dinosaurs:FindFirstChild(name)
+	local part = template and template:FindFirstChildWhichIsA("BasePart", true)
+	if not template or not template:IsA("Model") or not part then
+		return nil
+	end
+	local pivot = template:GetPivot()
+	local size = template:GetExtentsSize()
+	local box = template:GetBoundingBox()
+	local centre = pivot:PointToObjectSpace(box.Position) - Vector3.yAxis * size.Y / 2
+	species = {
+		Template = part,
+		Offset = CFrame.new(-centre) * pivot:ToObjectSpace(part.CFrame),
+		Size = size,
+		Pool = {},
+	}
+	self._species[name] = species
+	return species
+end
+
+function CrowdController:_Take(species: Species): BasePart
+	local part = table.remove(species.Pool)
+	if part then
+		return part
+	end
+	part = species.Template:Clone()
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	return part
+end
+
+function CrowdController:_Build(plot: Model): Crowd?
 	local greybox = plot:FindFirstChild("Greybox")
 	local fence = greybox and greybox:FindFirstChild("DinoFence")
 	local area = greybox and greybox:FindFirstChild("CrowdArea")
 	if not fence or not fence:IsA("Model") or not area or not area:IsA("BasePart") then
-		return
+		return nil
 	end
 	-- shortcut: every camp shows your own level's dino; fine while everyone is on level 1, revisit in M5.
 	local level = LevelConfig.Levels[DataController:Get("Level") or 1] or LevelConfig.Levels[1]
-	local template = Dinosaurs:FindFirstChild(level.Dino)
-	if not template or not template:IsA("Model") then
-		return
+	local species = self:_GetSpecies(level.Dino)
+	if not species then
+		return nil
 	end
+
+	local c = CustomerConfig
+	local plotFrame = plot:GetPivot()
+	local tables: { Instance } = {}
+	for _, pad in CollectionService:GetTagged(ZoneConfig.Tag) do
+		if pad:IsA("BasePart") and Pads.GetType(pad) == "Table" and Pads.GetPlot(pad) == plot then
+			local _, tableModel = Pads.GetSurface(pad)
+			table.insert(tables, tableModel or pad)
+		end
+	end
+	local fenceWalls = collectWalls(plotFrame, { fence })
+	local tableWalls = collectWalls(plotFrame, tables)
+	local fenceLine = frontLimit(fenceWalls, 0, math.huge) or 0
 
 	local trove = Trove.new()
-	local crowd: Crowd = { Plot = plot, Dinos = {}, BrokenAt = 0, Trove = trove }
+	local crowd: Crowd = {
+		Plot = plot,
+		Species = level.Dino,
+		Dinos = {},
+		Parts = {},
+		CFrames = {},
+		Animate = false,
+		Trove = trove,
+	}
 	self._crowds[plot] = crowd
-
-	local plotFrame = plot:GetPivot()
-	-- Plot-local -Z is the front (fence side); dinos face +Z, into the camp.
-	local facing = CFrame.Angles(0, math.pi, 0)
-	local fenceZ = plotFrame:PointToObjectSpace(fence:GetPivot().Position).Z
-	local areaLocal = plotFrame:PointToObjectSpace(area.Position)
-	local size = template:GetExtentsSize()
-	local groundY = area.Position.Y + area.Size.Y / 2 + size.Y / 2
-	local count = level.CrowdSize
-	local spacing = area.Size.X / count
-	for index = 1, count do
-		local jitter = CustomerConfig.CrowdJitter
-		local x = areaLocal.X + (index - (count + 1) / 2) * spacing + (math.random() * 2 - 1) * jitter
-		local z = fenceZ - CustomerConfig.ClearOfFence - size.Z / 2 - math.random() * jitter
-		local spot = plotFrame * CFrame.new(x, 0, z)
-		local model = trove:Clone(template)
-		local home = CFrame.new(spot.X, groundY, spot.Z) * (plotFrame * facing).Rotation
-		model:PivotTo(home)
-		model.Parent = Workspace
-		table.insert(crowd.Dinos, { Model = model, Home = home, Feed = nil, Phase = math.random() * math.pi * 2 })
-	end
-
-	trove:Connect(plot:GetAttributeChangedSignal(ThreatConfig.StateAttribute), function()
-		if plot:GetAttribute(ThreatConfig.StateAttribute) == "Broken" then
-			crowd.BrokenAt = os.clock()
-			self:_PickFeedSpots(crowd)
+	trove:Add(function()
+		for _, part in crowd.Parts do
+			part.Parent = nil
+			table.insert(species.Pool, part)
 		end
 	end)
-end
 
--- Each dino heads for a feeding table in front of the fence line (round-robin), stopping just short of it.
-function CrowdController:_PickFeedSpots(crowd: Crowd)
-	local tables = {}
-	for _, pad in CollectionService:GetTagged(ZoneConfig.Tag) do
-		if pad:IsA("BasePart") and Pads.GetType(pad) == "Table" and Pads.GetPlot(pad) == crowd.Plot then
-			table.insert(tables, (Pads.GetSurface(pad)))
-		end
+	-- Dinos face +Z (into the camp); plot-local -Z is the front.
+	local facing = CFrame.Angles(0, math.pi, 0)
+	local areaLocal = plotFrame:PointToObjectSpace(area.Position)
+	local groundY = areaLocal.Y + area.Size.Y / 2
+	local width = area.Size.X
+	local pitchX = species.Size.X * c.MaxScale * c.SideSpacing
+	local pitchZ = species.Size.Z * c.MaxScale * c.RowSpacing
+	local perRow = math.max(1, math.floor(width / pitchX))
+	local count = level.CrowdSize
+	local maxJostle = 0
+	for _, motion in c.Motion do
+		maxJostle = math.max(maxJostle, motion.Jostle)
 	end
-	for index, dino in crowd.Dinos do
-		local surface = tables[(index - 1) % math.max(1, #tables) + 1]
-		if not surface then
-			dino.Feed = nil
-			continue
+	local maxYaw = math.rad(c.YawJitter + c.WobbleYaw * maxJostle)
+
+	for index = 1, count do
+		local row = (index - 1) // perRow
+		local column = (index - 1) % perRow
+		local scale = c.MinScale + math.random() * (c.MaxScale - c.MinScale)
+		local halfWidth = species.Size.X * scale / 2
+		local halfLength = species.Size.Z * scale / 2
+		-- Stagger every other row half a pitch, so heads sit between the tails in front.
+		local stagger = if row % 2 == 1 then pitchX / 2 else 0
+		local x = areaLocal.X + (column - (perRow - 1) / 2) * pitchX + stagger + (math.random() * 2 - 1) * pitchX * c.SideJitter
+		x = math.clamp(x, areaLocal.X - width / 2 + halfWidth, areaLocal.X + width / 2 - halfWidth)
+		-- Clearance so the turned and swaying body's corner still stays behind its wall at full press.
+		local reach = halfWidth + c.WobbleSide * maxJostle
+		local clear = c.ClearOfFence + halfWidth * math.sin(maxYaw)
+		-- The nearest wall in front: the fence, or a table where one sticks out past it.
+		local tableWall = frontLimit(tableWalls, x, reach)
+		local wall = math.min(frontLimit(fenceWalls, x, reach) or fenceLine, tableWall or math.huge)
+		local z = wall - clear - c.Press - halfLength - pitchZ * row
+		if row > 0 then
+			z -= math.random() * c.RowJitter
 		end
-		local home = dino.Home.Position
-		local target = Vector3.new(surface.Position.X, home.Y, surface.Position.Z)
-		local away = (home - target) * Vector3.new(1, 0, 1)
-		local stop = target + (if away.Magnitude > 0 then away.Unit else Vector3.zAxis) * (surface.Size.Z / 2 + 2)
-		dino.Feed = CFrame.lookAt(stop, target)
+
+		local yaw = math.rad((math.random() * 2 - 1) * c.YawJitter)
+		local home = plotFrame * CFrame.new(x, groundY, z) * facing * CFrame.Angles(0, yaw, 0)
+		local offset = species.Offset
+		local part = self:_Take(species)
+		part.Size = species.Template.Size * scale
+		part.Parent = self._folder
+		table.insert(crowd.Parts, part)
+		table.insert(crowd.CFrames, home * CFrame.new(offset.Position * scale) * offset.Rotation)
+		table.insert(crowd.Dinos, {
+			Part = part,
+			Home = home,
+			Press = c.Press,
+			Offset = CFrame.new(offset.Position * scale) * offset.Rotation,
+			Phase = math.random() * 100,
+			Eats = row == 0 and tableWall ~= nil,
+		})
 	end
+	Workspace:BulkMoveTo(crowd.Parts, crowd.CFrames, Enum.BulkMoveMode.FireCFrameChanged)
+	return crowd
 end
 
 function CrowdController:_Animate(crowd: Crowd, now: number)
-	local state = crowd.Plot:GetAttribute(ThreatConfig.StateAttribute)
+	local state = (crowd.Plot:GetAttribute(ThreatConfig.StateAttribute) :: string?) or "Calm"
+	local motion = CustomerConfig.Motion[state] or CustomerConfig.Motion.Calm
 	local c = CustomerConfig
-	for _, dino in crowd.Dinos do
-		local t = now + dino.Phase
+	for index, dino in crowd.Dinos do
+		local t = now * motion.Speed + dino.Phase
+		-- 0..1 of the press distance; the front row touches its wall at 1, never past it.
+		local press = math.clamp(motion.Press + noise(t * 0.5) * motion.Surge, 0, 1)
+		local hop = if dino.Eats and state == "Broken"
+			then math.abs(math.sin(t * 2)) * c.EatBob
+			else math.abs(math.sin(t * 1.3)) * motion.Hop
 		local pose = dino.Home
-		if state == "Broken" and dino.Feed then
-			local elapsed = now - crowd.BrokenAt
-			local out = smooth(elapsed / c.RushTime)
-			local back = smooth((elapsed - (ThreatConfig.BreakDuration - c.RushTime)) / c.RushTime)
-			local amount = out * (1 - back)
-			local position = dino.Home.Position:Lerp(dino.Feed.Position, amount)
-			local look = if back > 0 then dino.Home.LookVector else dino.Feed.LookVector
-			pose = CFrame.lookAt(position, position + look) * CFrame.new(0, math.abs(math.sin(t * c.EatSpeed)) * c.EatBob, 0)
-		elseif state == "Breaking" then
-			pose *= CFrame.new(0, math.abs(math.sin(t * c.BreakingSpeed)) * c.BreakingHop, -math.max(0, math.sin(t * c.BreakingSpeed * 0.5)) * c.BreakingLunge)
-		elseif state == "Restless" then
-			pose *= CFrame.new(0, math.abs(math.sin(t * c.RestlessSpeed)) * c.RestlessHop, 0)
-		else
-			pose *= CFrame.new(0, math.sin(t * c.CalmSpeed) * c.CalmBob, 0)
-		end
-		dino.Model:PivotTo(pose)
+			* CFrame.new(noise(t * 0.7 + 3) * c.WobbleSide * motion.Jostle, hop, -press * dino.Press)
+			* CFrame.Angles(0, math.rad(noise(t * 0.9 + 7) * c.WobbleYaw * motion.Jostle), 0)
+		crowd.CFrames[index] = pose * dino.Offset
 	end
+	Workspace:BulkMoveTo(crowd.Parts, crowd.CFrames, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
 return CrowdController

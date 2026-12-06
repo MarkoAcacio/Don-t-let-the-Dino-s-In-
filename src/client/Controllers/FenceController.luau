@@ -13,6 +13,7 @@ local Spr = require(Packages.Spr)
 local Trove = require(Packages.Trove)
 
 local Shared = ReplicatedStorage.Shared
+local CreatureConfig = require(Shared.Configs.CreatureConfig)
 local PlotConfig = require(Shared.Configs.PlotConfig)
 local ThreatConfig = require(Shared.Configs.ThreatConfig)
 
@@ -21,16 +22,23 @@ local player = Players.LocalPlayer
 type Fence = {
 	Plot: Model,
 	Model: Model,
-	Home: CFrame,
-	BaseScale: number,
+	-- The fence's ground line (plot axes): every part leans about its X axis.
+	Line: CFrame,
+	Parts: { BasePart },
+	-- Each part's home relative to Line.
+	Rest: { CFrame },
+	CFrames: { CFrame },
 	Highlight: Highlight,
-	Scale: NumberValue,
+	-- Lean in degrees, sprung toward the camp's hunger.
+	Lean: NumberValue,
 	State: string?,
+	Animate: boolean,
 	Trove: Trove.Trove,
 }
 
--- Fence state on every nearby camp: tint, shake while Breaking, gone while Broken, a green pop when fed back to Calm.
--- Your own camp also shakes the camera.
+-- Fence state on every nearby camp, client-only (the fence is server-owned; only this client's copy moves): it leans
+-- toward the camp as hunger rises, waves and blinks its state colour harder while Breaking, is gone while Broken and
+-- flashes green when fed back to Calm. Your own camp also shakes the camera.
 local FenceController = {
 	-- Juice hooks (sounds/VFX in M9), for your own camp only. (state): Calm, Restless, Breaking or Broken.
 	StateChanged = Signal.new() :: Signal.Signal<string>,
@@ -67,14 +75,14 @@ function FenceController:OnStart()
 	local sinceCheck = math.huge
 	RunService.Heartbeat:Connect(function(dt)
 		sinceCheck += dt
-		if sinceCheck >= 0.5 then
+		if sinceCheck >= CreatureConfig.CheckInterval then
 			sinceCheck = 0
 			self:_UpdateFences()
 		end
+		local now = os.clock()
 		for _, fence in self._fences do
-			if fence.State == "Breaking" then
-				local shake = ThreatConfig.FenceShake
-				fence.Model:PivotTo(fence.Home * CFrame.new((math.random() * 2 - 1) * shake, 0, (math.random() * 2 - 1) * shake))
+			if fence.Animate and fence.State ~= "Broken" then
+				self:_Animate(fence, now)
 			end
 		end
 		self:_Stomp()
@@ -92,26 +100,53 @@ function FenceController:_UpdateFences()
 		if not plot:IsA("Model") then
 			continue
 		end
-		local near = (plot:GetPivot().Position - root.Position).Magnitude <= ThreatConfig.VisualRadius
+		local distance = (plot:GetPivot().Position - root.Position).Magnitude
 		local fence = self._fences[plot]
-		if near and not fence then
-			self:_Watch(plot)
-		elseif fence and not near then
+		-- A streamed-out fence comes back as a new Model, so the old record is dropped.
+		if fence and (distance > ThreatConfig.VisualRadius or not fence.Model:IsDescendantOf(plot)) then
 			fence.Trove:Destroy()
 			self._fences[plot] = nil
+			fence = nil
+		end
+		if distance <= ThreatConfig.VisualRadius and not fence then
+			fence = self:_Watch(plot)
+		end
+		if fence then
+			fence.Animate = distance <= CreatureConfig.AnimateRadius
 		end
 	end
 end
 
-function FenceController:_Watch(plot: Model)
+function FenceController:_Watch(plot: Model): Fence?
 	local greybox = plot:FindFirstChild("Greybox")
 	local model = greybox and greybox:FindFirstChild("DinoFence")
 	if not model or not model:IsA("Model") then
-		return
+		return nil
 	end
 	local trove = Trove.new()
-	local home = model:GetPivot()
-	local baseScale = model:GetScale()
+	local plotFrame = plot:GetPivot()
+
+	local parts: { BasePart } = {}
+	local bottom, lineZ = math.huge, 0
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			table.insert(parts, part)
+			local cframe = plotFrame:ToObjectSpace(part.CFrame)
+			local size = part.Size
+			local halfY = (math.abs(cframe.RightVector.Y) * size.X + math.abs(cframe.UpVector.Y) * size.Y + math.abs(cframe.LookVector.Y) * size.Z) / 2
+			bottom = math.min(bottom, cframe.Y - halfY)
+			lineZ += cframe.Z
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+	local line = plotFrame * CFrame.new(0, bottom, lineZ / #parts)
+	local rest, homes = {}, {}
+	for index, part in parts do
+		homes[index] = part.CFrame
+		rest[index] = line:ToObjectSpace(part.CFrame)
+	end
 
 	local highlight = trove:Add(Instance.new("Highlight"))
 	highlight.Adornee = model
@@ -120,45 +155,68 @@ function FenceController:_Watch(plot: Model)
 	highlight.FillTransparency = 1
 	highlight.Parent = model
 
-	-- Spr can't drive Model:ScaleTo, so it springs this multiplier on the fence's own scale.
-	local scale = trove:Add(Instance.new("NumberValue"))
-	scale.Value = 1
-	trove:Connect(scale.Changed, function(multiplier: number)
-		model:ScaleTo(baseScale * multiplier)
-	end)
-
+	local lean = trove:Add(Instance.new("NumberValue"))
 	local fence: Fence = {
 		Plot = plot,
 		Model = model,
-		Home = home,
-		BaseScale = baseScale,
+		Line = line,
+		Parts = parts,
+		Rest = rest,
+		CFrames = table.clone(homes),
 		Highlight = highlight,
-		Scale = scale,
+		Lean = lean,
 		State = nil,
+		Animate = false,
 		Trove = trove,
 	}
 	self._fences[plot] = fence
 	trove:Add(function()
-		Spr.stop(scale)
+		Spr.stop(lean)
 		if model.Parent then
-			model:ScaleTo(baseScale)
-			model:PivotTo(home)
+			Workspace:BulkMoveTo(parts, homes, Enum.BulkMoveMode.FireCFrameChanged)
 			setHidden(model, false)
 		end
 	end)
 
-	local function apply()
+	local function applyHunger()
+		local hunger = (plot:GetAttribute(ThreatConfig.HungerAttribute) :: number?) or 0
+		local target = ThreatConfig.FenceLean * math.clamp(hunger / ThreatConfig.MaxHunger, 0, 1)
+		Spr.target(lean, ThreatConfig.LeanDamping, ThreatConfig.LeanFrequency, { Value = target })
+	end
+	local function applyState()
 		self:_Apply(fence, plot:GetAttribute(ThreatConfig.StateAttribute) :: string?)
 	end
-	trove:Connect(plot:GetAttributeChangedSignal(ThreatConfig.StateAttribute), apply)
-	apply()
+	trove:Connect(plot:GetAttributeChangedSignal(ThreatConfig.HungerAttribute), applyHunger)
+	trove:Connect(plot:GetAttributeChangedSignal(ThreatConfig.StateAttribute), applyState)
+	applyHunger()
+	applyState()
+	return fence
+end
+
+-- Leans every part about the ground line, toward the camp (+Z), with a wave running along the fence.
+function FenceController:_Animate(fence: Fence, now: number)
+	local state = fence.State or "Calm"
+	local wave = ThreatConfig.LeanWave[state] or 0
+	local speed = ThreatConfig.LeanWaveSpeed[state] or 0
+	local k = 2 * math.pi / ThreatConfig.LeanWaveLength
+	local lean = fence.Lean.Value
+	for index, rest in fence.Rest do
+		local angle = math.rad(lean * (1 + wave * math.sin(rest.X * k - now * speed)) / (1 + wave))
+		fence.CFrames[index] = fence.Line * CFrame.Angles(angle, 0, 0) * rest
+	end
+	Workspace:BulkMoveTo(fence.Parts, fence.CFrames, Enum.BulkMoveMode.FireCFrameChanged)
+
+	local blink = ThreatConfig.Blink[state]
+	if blink then
+		local tint = ThreatConfig.FenceTint[state]
+		fence.Highlight.FillTransparency = tint + blink * (0.5 + 0.5 * math.sin(now * ThreatConfig.BlinkRate[state] * 2 * math.pi))
+	end
 end
 
 function FenceController:_Apply(fence: Fence, state: string?)
 	local previous = fence.State
 	fence.State = state
 	local model = fence.Model
-	model:PivotTo(fence.Home)
 	setHidden(model, state == "Broken")
 
 	local highlight = fence.Highlight
@@ -169,11 +227,9 @@ function FenceController:_Apply(fence: Fence, state: string?)
 	highlight.FillColor = ThreatConfig.FenceColors[state]
 	local tint = ThreatConfig.FenceTint[state]
 	if state == "Calm" and (previous == "Restless" or previous == "Breaking") then
-		-- Fed back to calm: the reward moment (GDD §5.4). Flash green and pop.
+		-- Fed back to calm: the reward moment (GDD §5.4). Flash green while the lean springs back.
 		highlight.FillTransparency = ThreatConfig.CalmFlash
 		TweenService:Create(highlight, TweenInfo.new(ThreatConfig.CalmFlashTime), { FillTransparency = tint }):Play()
-		fence.Scale.Value = ThreatConfig.CalmPopScale
-		Spr.target(fence.Scale, ThreatConfig.CalmPopDamping, ThreatConfig.CalmPopFrequency, { Value = 1 })
 	else
 		highlight.FillTransparency = tint
 	end

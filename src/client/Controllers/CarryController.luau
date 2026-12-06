@@ -276,7 +276,7 @@ function CarryController:_Step(dt: number)
 
 	local pad: BasePart? = nil
 	for candidate, candidatePlot in self._pads do
-		if candidatePlot == plot and Pads.Contains(candidate, root.Position, 0) then
+		if candidatePlot == plot and Pads.IsStandable(candidate) and Pads.Contains(candidate, root.Position, 0) then
 			pad = candidate
 			break
 		end
@@ -318,14 +318,28 @@ function CarryController:_Step(dt: number)
 			self:_RequestPickup(pad, item, want, root)
 		end
 	elseif count > 0 and self._item ~= nil then
-		local accepts = Pads.GetInputItem(pad, level)
-		if accepts == self._item then
-			self:_Deposit(pad)
-		elseif accepts ~= nil and self._flashedPad ~= pad then
+		local target = if padType == "CashPile" then self:_GetEmptiestTable(plot) else pad
+		local accepts = target and Pads.GetInputItem(target, level)
+		if target and accepts == self._item then
+			self:_Deposit(target)
+		elseif target and accepts ~= nil and self._flashedPad ~= pad then
 			self._flashedPad = pad
-			self:_FlashWrong(pad, self._item)
+			self:_FlashWrong(target, self._item)
 		end
 	end
+end
+
+-- The cash strip feeds the camp's tables (user's call); food goes to the one with the least stock.
+function CarryController:_GetEmptiestTable(plot: Model): BasePart?
+	local best: BasePart? = nil
+	for candidate, candidatePlot in self._pads do
+		if candidatePlot == plot and Pads.GetType(candidate) == "Table"
+			and (not best or Pads.GetCount(candidate) < Pads.GetCount(best))
+		then
+			best = candidate
+		end
+	end
+	return best
 end
 
 function CarryController:_RequestPickup(pad: BasePart, item: string, want: number, root: BasePart)

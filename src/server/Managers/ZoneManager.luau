@@ -90,7 +90,19 @@ function ZoneManager:IsOnPad(player: Player, pad: BasePart): boolean
 		return false
 	end
 	local root = self:_GetRoot(player)
-	return root ~= nil and Pads.Contains(pad, root.Position, ZoneConfig.ServerSlack)
+	if not root then
+		return false
+	end
+	if Pads.GetType(pad) ~= "Table" then
+		return Pads.Contains(pad, root.Position, ZoneConfig.ServerSlack)
+	end
+	-- Tables are fed from the camp's cash strip (user's call), so a table deposit needs the player on a CashPile pad.
+	for _, spot in self:GetPads(plot) do
+		if Pads.GetType(spot) == "CashPile" and Pads.Contains(spot, root.Position, ZoneConfig.ServerSlack) then
+			return true
+		end
+	end
+	return false
 end
 
 function ZoneManager:AddCount(pad: BasePart, amount: number)
@@ -123,7 +135,7 @@ function ZoneManager:_UpdateCurrent()
 		local found: BasePart? = nil
 		if plot and root then
 			for _, pad in self:GetPads(plot) do
-				if Pads.Contains(pad, root.Position, 0) then
+				if Pads.IsStandable(pad) and Pads.Contains(pad, root.Position, 0) then
 					found = pad
 					break
 				end

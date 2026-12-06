@@ -81,6 +81,8 @@ Key mechanics (details in the GDD §5):
   never the wallet; then hunger restarts at 30. Level 1 grace: no break until the first worker or 3 min into the
   session, whichever comes first (the meter holds at 100 meanwhile; "first session" isn't saved yet, so every
   session gets it). One stocked table out-feeds level 1's hunger, so breaks come from neglect.
+  **The fence is the only hunger indicator** (no HUD bar, user's call 2026-12-07): it leans into the camp as hunger
+  rises and blinks its state colour, harder while Breaking; a horde of dinos presses on it from outside.
 - **Unlock pads:** revealed 1–2 at a time in a fixed order, geometric prices ×2.2–×2.8 per pad `[TUNE]`.
 - **Workers** on pre-baked waypoint paths (no PathfindingService), max 3 per level `[TUNE]`. **Conveyor** pad.
 - **Levels** are separate camp layouts cloned from `ServerStorage.CampLevels.<n>` onto the plot; one-way.
@@ -120,16 +122,20 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
 - **Orientation:** plot-local −Z = front (hub side: dino queue + fence), +Z = back (processing row, next-section
   pad, low back wall). `PrimaryPart` = `Base` (pivot = plot centre, ground level).
 - **Starting camp (what's in the plot):** chicken pen + `CoopPad` (back-left), `Grill` with `GrillInput` (12.2, 24)
-  and `GrillOutput` table in front of the fire (19.7, 16.2), one table `FeedingTable2` (middle) with its `DropOff`
-  spot inside the fence (z −19.4), `CashPile` strip (53.9 wide, z −14), `WorkerTent` (recruitment tent, always
+  and `GrillOutput` table in front of the fire (19.7, 16.2), one table `FeedingTable2` (middle, in the fence line,
+  scaled 0.8 = 9.6 × 7.4 studs, user's call 2026-12-07), `CashPile` strip (53.9 wide, z −14) which is also where
+  food is delivered (no separate drop-off spot, user's call 2026-12-07), `WorkerTent` (recruitment tent, always
   there, user's call) at (30.9, −12.3), fence, walls, decor. Everything SmoothPlastic, no textures; Neon only on pad
   rims and the fire. The static meat props on the output and feeding tables were removed: the tables now show
   their real stock.
 - **Pads (M2):** gameplay spots are BaseParts tagged `Pad` with a `PadType` attribute (`Source`, `MachineInput`,
   `MachineOutput`, `Table`, `CashPile`); machine pads also carry `MachineId` (`Grill`), and `GrillOutput.Top` has
   `PadMargin` 2.5 (you stand beside the table). Tagged in every plot: `CoopPad.Base`, `GrillInput`,
-  `GrillOutput.Top`, `FeedingTable2.DropOff`, `CashPile`, plus the `DropOff`s of the hidden table templates. Item
-  counts are the server-set `Count` attribute; the pile's cash is `Cash` on `CashPile`.
+  `GrillOutput.Top`, `FeedingTable2.Top` (`Table`: holds the stock, never stood on), `CashPile`, plus the `DropOff`s
+  of the hidden table templates. **Delivering food:** walking onto the `CashPile` strip with the level's product
+  deposits the stack into the camp's least-stocked table, and the same strip collects the pile. The server accepts a
+  `Table` deposit only from a player on that plot's `CashPile` (`ZoneManager:IsOnPad`); budget and owner checks are
+  unchanged. Item counts are the server-set `Count` attribute; the pile's cash is `Cash` on `CashPile`.
 - **Unlockables start hidden (user's rule):** templates in `ServerStorage.PlotUnlocks`, stored **plot-local** (pivot
   = their offset from the plot pivot), each with `UpgradeId`. The unlock system clones one and does
   `clone:PivotTo(plot:GetPivot() * template:GetPivot())`. To edit one, drag a copy into plot 1, move it, and store it
@@ -142,19 +148,24 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
   | `FeedingTable1` (left) + `DropOff` | `FeedingTable1` | `UpgradePad1` (−33, −6), left wall | (−19, −22.2) |
   | `FeedingTable3` (right) + `DropOff` | `FeedingTable3` | `UpgradePad2` (33, 14), right wall | (19, −22.2) |
 
+  **`FeedingTable1`/`FeedingTable3` are now unused by the layout** (2026-12-07): their fence gaps were filled with
+  matching fence, and their `DropOff` spots belong to the old drop-off design. Kept in `PlotUnlocks` (user's
+  instruction); decide whether extra tables come back (they'd need a fence gap and their `Top` tagged as the
+  `Table` pad) or the templates go.
+
   Other pads: `UpgradePad3` (29.3, 6.4) still has `UpgradeId = WorkerTent`, but the tent is no longer an unlock
   (purpose open, probably hiring workers); `UpgradePad4` (29.3, −1), `UpgradeId` still the template's placeholder `Rebirth`; `CoopPad` also
   `Rebirth` (it's the source pad, not an unlock). **`NextSectionPad`** (8, 32.6), ×1.4 size, back centre,
   `UpgradeId = NextSection`: unlocks the next section.
 - **Layout rules (user, 2026-12-13; checked by measurement 2026-12-13):**
-  - Pads stay off the walking routes coop → grill input → grill output → each table drop-off → coop (partial payment
+  - Pads stay off the walking routes coop → grill input → grill output → cash strip → coop (partial payment
     drains cash on step). Every pad is ≥ 5.7 studs from every route.
   - The coop → grill walk is clear of props: stump 5.5 studs off it; the conveyor only touches where it feeds the
     back of the grill input (1.9 studs from the line to the pad centre).
   - Everything you unlock starts hidden; the starting camp is the coop, the grill, one table and the recruitment tent.
-  - Table drop-off spots go on the inside of the fence.
+  - Food is delivered on the cash strip, inside the fence (2026-12-07; was a drop-off spot per table).
   - Processing sits next to the pen (pen → stump → belt → fire); the long carry is cooked food → tables
-    (grill output → middle drop-off ~37 studs).
+    (grill output → cash strip ~30 studs).
   - Automation/unlock pads sit next to what they unlock but off the routes (behind the processing row = the
     camera side now; table pads on the side walls by their tables).
 - **Barrier (for now, user's call):** each plot's `Barrier` model has 4 invisible 40-stud walls on the base's outer
@@ -171,8 +182,7 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
   (`ServerStorage.MapAssets.Palm`).
 - **Known gaps:** `Players.MaxPlayers` is 60 (should be 6, set it in Game Settings); the 6-player local test hasn't been run; no world ground
   past the plots (a ground part exists under the plots, check coverage behind the back wall); Studio API access is
-  off, so data doesn't save in Studio; `rbxassetid://203785492` fails to load on every join (not from our code).
-  Fence has gaps where the hidden tables go (the `FenceWall` still blocks players).
+  on (2026-12-07), so data saves in Studio; `rbxassetid://203785492` fails to load on every join (not from our code).
 
 ## Lighting (`default.project.json` → `Lighting`)
 
@@ -204,6 +214,12 @@ into the project file.
 | 2026-12-13 | Go: keep building (reference at 4.4K CCU at a US off-peak hour). Launch target **~Dec 27** to catch the holiday break; scope cuts decided as we go. | **user's call** |
 | 2026-12-13 | #6: cash pile converts to the wallet on leave (added to saved data automatically). #2: partial pad payments persist. Carry stack runs on the client; server validates deposits and owns everything downstream (see Core loop). | **user's call** |
 | 2026-12-06 | Chopping stump between the coop and the grill: chickens are processed into raw meat there before cooking. How it works (pad, timing) is still open. | **user's call** |
+| 2026-12-07 | Food is delivered on the `CashPile` strip, which also collects cash; the separate `FeedingTable2.DropOff` spot is gone. | **user's call** |
+| 2026-12-07 | Middle table (`FeedingTable2`) made larger; the fence gaps for the left/right tables filled with matching fence. | **user's call** |
+| 2026-12-07 | HUD hunger bar removed: the fence's lean and glow are the only hunger indicator. Cash label moved to the bottom-left. | **user's call** |
+| 2026-12-07 | Stump: in the starting camp, the player chops chicken into raw meat by hand (not only via `HireButcher`). Not built yet (M4). | **user's call** |
+| 2026-12-07 | `UpgradePad3` hires a worker (max 3 per level); the first worker ends the level-1 grace. | **user's call** |
+| 2026-12-07 | On leave, bought upgrades and unlocked machines are kept (saved); food left on tables is abandoned. | **user's call** |
 | 2026-12-07 | Fence break = soft fail: 10 s, tables eaten, 30% of the pile lost, never the wallet (open question #2 closed). Dino crowd uses the user's models in `Assets.Dinosaurs`. | **user's call** |
 | 2026-12-06 | Recruitment tent (`WorkerTent`) is always in the camp, not an unlock. `Assets.Models.RawChicken` is the butchered chicken and, until a cooked model exists, the cooked one too. | **user's call** |
 | 2026-12-06 | Carry stack in front of the player with arms raised (real animation, not on the back); stacking fly-in on pickup and delivery; tables pop with Spr and return to their size. | **user's call** |
@@ -224,9 +240,9 @@ into the project file.
 | 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
 | 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
 | 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill done (M2): input → 0.4 s/item → output (was 1.5, "really slow", user), catches up after hitches; skewer visual; Spr table pop + sparkle burst on cook |
-| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 2 s and pay the pile (`Served` signal); crowd (M3) = `LevelConfig.CrowdSize` dinos per nearby camp, client-only, calm bob / restless hops / breaking lunges, rush to the tables during a break. No order bubbles yet |
-| 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence tint per state, shake while Breaking, hidden while Broken, green flash + pop back to Calm, camera stomps/break shake; HUD hunger bar. No alarm sound (M9) |
-| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect; pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 2 s and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence/table but never past it (measured ≥ 0.48 studs clear through a full cycle); camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet |
+| 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence leans toward the camp with hunger (Spr, springs back when fed), a wave runs along it and its tint blinks per state (strongest while Breaking), hidden while Broken, green flash back to Calm, camera stomps/break shake. HUD hunger bar removed (2026-12-07). No alarm sound (M9) |
+| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect (the same strip delivers food, 2026-12-07); pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
 | 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | not started |
 | 15 | Multiplier calc | `CashManager:GetCashMultiplier` | — | `EconomyConfig` | built (M2): no terms yet, always 1, cap 10 |
 | 16 | Levels/camps | `LevelManager` | `LevelController` | `LevelConfig` | not started |
@@ -248,7 +264,7 @@ into the project file.
 | 36 | Shop UI + pathways | | | | not started |
 | 37 | Contextual offers | | | | not started |
 | 38 | Analytics funnels | | | | not started |
-| 39 | HUD | — | `HudController` | | cash label done (M2); font = default TextLabel family, weight Black; rest of the HUD later |
+| 39 | HUD | — | `HudController` | `HudConfig` | cash label bottom-left (2026-12-07), raised above the thumbstick on touch (checked iPhone 17 Pro, iPad Pro 13", PC); font = default TextLabel family, weight Black; no hunger bar (the fence shows it); rest of the HUD later |
 | 40 | Audio and juice | `SoundManager` (bridge `PlaySound`) | `MusicController` | `SoundConfig` | sound player built (2026-12-07): BGM crossfade + one-shot SFX (flat, at a position or a part); no sound ids yet |
 | 41 | Mobile pass | | | | not started |
 | 42 | Camera (top-down follow, zoom limits, occlusion fade) | — | `CameraController` | `CameraConfig` | built: follow + zoom, looks from the back toward the fence (flipped 2026-12-13); occlusion fade waits for M9 |
@@ -281,7 +297,7 @@ neighbours yet (see Camera); accepted for now, retune later.
 `ThreatManager` (server, on the 10 Hz `ZoneManager` tick) keeps each claimed camp's hunger and writes `Hunger`
 (whole number, only when it changes) and `FenceState` (Calm/Restless/Breaking/Broken) as attributes on the plot
 Model. `CustomerManager.Served` calms it; `CashManager:TakeFromPile` takes the break's share. Client:
-`CrowdController` (dinos), `FenceController` (fence + camera), `HudController` (hunger bar). Signals for M9 juice:
+`CrowdController` (dinos), `FenceController` (fence + camera). (The HUD hunger bar was removed 2026-12-07.) Signals for M9 juice:
 `ThreatManager.StateChanged` / `.FenceBroken` (server), `FenceController.StateChanged` / `.FenceBroken` (client, own
 camp). Dino templates: `ReplicatedStorage.Assets.Dinosaurs` (Raptor, Stego, Trice, TRex; one mesh each, no scripts,
 anchored, non-colliding; LookVector = front). Each `DinoFence` is `ModelStreamingMode` Atomic.
@@ -346,6 +362,16 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: M2/M3 polish. Food delivered on the cash strip (`FeedingTable2.Top` is now the `Table` pad, `DropOff`
+  deleted; `Pads.IsStandable`, `ZoneManager:IsOnPad` checks the strip for tables). `FeedingTable2` scaled 0.6 → 0.8
+  and the left/right fence gaps filled; plots 2–6 recopied from plot 1. Horde: 56 raptors per camp, pooled,
+  `BulkMoveTo`, never past the fence (`CrowdController` rewrite, `CustomerConfig` crowd values replaced). Fence lean,
+  wave and blink (`FenceController`, `ThreatConfig`); old shake and scale pop removed. HUD hunger bar removed, cash
+  label bottom-left (`HudConfig`). Verified solo: strip-only lap, full Calm → Restless → Breaking → Broken → Calm
+  cycle with no dino past the fence or table, HUD on phone/tablet/PC. Crowd cost: 0.42 ms/frame for 2 animated camps
+  (0.9 ms if all 6 animated); render CPU +~6 ms with all 336 dinos on screen from the hub (Studio, noisy). Decisions
+  on the stump, `UpgradePad3` and data on leave recorded. Place v65.
 
 - 2026-12-07: M3 built: hunger meter, fence states, soft break with level-1 grace (`ThreatManager`, `ThreatConfig`),
   raptor crowd (`CrowdController`), fence/camera effects (`FenceController`), HUD hunger bar. User's dinos moved to

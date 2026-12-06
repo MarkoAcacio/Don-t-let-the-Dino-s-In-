@@ -11,7 +11,7 @@ local LevelConfig = {
 			ProductValue = 5,
 			Dino = "Raptor",
 			-- [TUNE]
-			CrowdSize = 6,
+			CrowdSize = 56,
 			-- [TUNE] Hunger points per second (out of ThreatConfig.MaxHunger). 1.2 = an unfed camp fills in ~83 s.
 			HungerPerSecond = 1.2,
 		}),

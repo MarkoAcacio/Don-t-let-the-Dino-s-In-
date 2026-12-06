@@ -4,22 +4,33 @@ local CustomerConfig = {
 	-- [TUNE] Seconds for a feeding table to eat one item.
 	EatInterval = 2,
 
-	-- Dino crowd (client visuals only; the server keeps no dinos). One dino per LevelConfig CrowdSize slot, spread
-	-- along the camp's CrowdArea, ClearOfFence studs back from the fence, jittered.
-	ClearOfFence = 1.5,
-	CrowdJitter = 1.5,
-	-- Motion per fence state: hop height (studs) and speed (rad/s); Breaking adds a lunge toward the fence.
-	CalmBob = 0.12,
-	CalmSpeed = 1.6,
-	RestlessHop = 0.5,
-	RestlessSpeed = 7,
-	BreakingHop = 0.9,
-	BreakingSpeed = 11,
-	BreakingLunge = 1,
-	-- Break: seconds to rush to the tables (and back at the end); eating bob while there.
-	RushTime = 1.5,
-	EatBob = 0.35,
-	EatSpeed = 9,
+	-- Dino horde (client visuals only; the server keeps no dinos). LevelConfig CrowdSize dinos fill rows across the
+	-- camp's CrowdArea, front row first, each row a step further back from the fence.
+	-- Size mix: each dino is scaled between these.
+	MinScale = 0.8,
+	MaxScale = 1.2,
+	-- Spacing as a multiple of the largest dino's width (side by side) and length (row to row; below 1 overlaps).
+	SideSpacing = 1.35,
+	RowSpacing = 0.8,
+	SideJitter = 0.2,
+	RowJitter = 1.5,
+	YawJitter = 10,
+	-- Studs between the front row's nose and the fence/table at full press, and how far the dinos press forward.
+	ClearOfFence = 0.3,
+	Press = 1.2,
+	-- Jostle at Jostle = 1: sideways sway (studs) and yaw wobble (degrees).
+	WobbleSide = 0.35,
+	WobbleYaw = 5,
+	-- Per fence state: Press = average 0..1 of the press distance, Surge = how far it swings around that, Speed =
+	-- motion rate, Hop = hop height (studs), Jostle = sway/wobble amount.
+	Motion = table.freeze({
+		Calm = table.freeze({ Press = 0.15, Surge = 0.15, Speed = 1.2, Hop = 0.08, Jostle = 0.5 }),
+		Restless = table.freeze({ Press = 0.5, Surge = 0.35, Speed = 2.5, Hop = 0.3, Jostle = 1 }),
+		Breaking = table.freeze({ Press = 0.8, Surge = 0.2, Speed = 4.5, Hop = 0.6, Jostle = 1.5 }),
+		Broken = table.freeze({ Press = 1, Surge = 0, Speed = 4, Hop = 0.3, Jostle = 1 }),
+	}),
+	-- Break: dinos in front of a table bob while eating.
+	EatBob = 0.5,
 }
 
 return table.freeze(CustomerConfig)
