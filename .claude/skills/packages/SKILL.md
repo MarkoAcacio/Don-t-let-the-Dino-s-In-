@@ -63,7 +63,7 @@ BridgeNet2.AllPlayers()   BridgeNet2.Players({ Player })   BridgeNet2.PlayersExc
 - The server's `OnServerInvoke` runs inside BridgeNet2's receive loop, so a handler that yields stalls it. For a
   request that yields (path checks, DataStore), use a request bridge plus a reply bridge and `task.spawn` the handler.
 
-In this repo: bridge names live in `src/shared/Bridges.luau` (`CarryDeposit` fire, `CarryPickup` invoke, `CarryDrop` fire; add each name
+In this repo: bridge names live in `src/shared/Bridges.luau` (`CarryDeposit` fire, `CarryPickup` invoke, `CarryDrop` fire, `PlaySound` server → client via `SoundManager`; add each name
 there before using it). `CarryManager` is the reference for a non-yielding `OnServerInvoke` with payload checks.
 
 ## Trove — 1.8.0 — cleanup
@@ -230,7 +230,8 @@ icon:select()  icon:deselect()  icon:setOrder(n)  icon:setRight()  icon:bindTogg
 
 ## CameraShaker — 0.1.0 — camera shake (client)
 
-Not used yet. One shaker per controller; it binds a render step named `"CameraShaker"` while
+In this repo: `FenceController` owns one shaker at `RenderPriority.Camera + 2` (after `CameraController`'s
+`Camera + 1`), multiplying `CurrentCamera.CFrame`. One shaker per controller; it binds a render step named `"CameraShaker"` while
 running, so `Start` it only for the shake and `Stop` it after (`FadeIn + FadeOut`), and `Stop` it on cleanup.
 
 ```lua

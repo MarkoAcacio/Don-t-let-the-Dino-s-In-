@@ -75,7 +75,12 @@ Key mechanics (details in the GDD §5):
   (no stump yet); switch `MachineConfig.Grill.Input` to `RawMeat` when the stump ships.
 - **Cash pile:** on leave, whatever is on the pile is added to the saved wallet automatically (user's call, 2026-12-13).
 - **Unlock pads:** partial payments persist per pad in `LevelState.PadProgress` (user's call, 2026-12-13).
-- **Hunger/fence:** Calm → Restless → Breaking. Level 1 fence can't break before the first worker or 3 min in.
+- **Hunger/fence (built, M3):** per-camp hunger 0–100 rises at `LevelConfig.HungerPerSecond` (1.2/s on level 1,
+  `[TUNE]`) and drops 8 per serving. Calm < 40 ≤ Restless < 75 ≤ Breaking; at 100 the fence breaks. **Soft fail**
+  (user's call, 2026-12-07): for 10 s the dinos are in, every table's stock is eaten and 30% of the cash pile is lost,
+  never the wallet; then hunger restarts at 30. Level 1 grace: no break until the first worker or 3 min into the
+  session, whichever comes first (the meter holds at 100 meanwhile; "first session" isn't saved yet, so every
+  session gets it). One stocked table out-feeds level 1's hunger, so breaks come from neglect.
 - **Unlock pads:** revealed 1–2 at a time in a fixed order, geometric prices ×2.2–×2.8 per pad `[TUNE]`.
 - **Workers** on pre-baked waypoint paths (no PathfindingService), max 3 per level `[TUNE]`. **Conveyor** pad.
 - **Levels** are separate camp layouts cloned from `ServerStorage.CampLevels.<n>` onto the plot; one-way.
@@ -199,6 +204,7 @@ into the project file.
 | 2026-12-13 | Go: keep building (reference at 4.4K CCU at a US off-peak hour). Launch target **~Dec 27** to catch the holiday break; scope cuts decided as we go. | **user's call** |
 | 2026-12-13 | #6: cash pile converts to the wallet on leave (added to saved data automatically). #2: partial pad payments persist. Carry stack runs on the client; server validates deposits and owns everything downstream (see Core loop). | **user's call** |
 | 2026-12-06 | Chopping stump between the coop and the grill: chickens are processed into raw meat there before cooking. How it works (pad, timing) is still open. | **user's call** |
+| 2026-12-07 | Fence break = soft fail: 10 s, tables eaten, 30% of the pile lost, never the wallet (open question #2 closed). Dino crowd uses the user's models in `Assets.Dinosaurs`. | **user's call** |
 | 2026-12-06 | Recruitment tent (`WorkerTent`) is always in the camp, not an unlock. `Assets.Models.RawChicken` is the butchered chicken and, until a cooked model exists, the cooked one too. | **user's call** |
 | 2026-12-06 | Carry stack in front of the player with arms raised (real animation, not on the back); stacking fly-in on pickup and delivery; tables pop with Spr and return to their size. | **user's call** |
 | 2026-12-06 | UI main font: the default TextLabel font with weight Black (`Enum.FontWeight.Heavy`), starting with the HUD. | **user's call** |
@@ -218,8 +224,8 @@ into the project file.
 | 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
 | 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
 | 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill done (M2): input → 0.4 s/item → output (was 1.5, "really slow", user), catches up after hitches; skewer visual; Spr table pop + sparkle burst on cook |
-| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` (M3) | `CustomerConfig` | tables done (M2): eat 1 per 2 s, pay the pile; no dinos yet (M3) |
-| 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | not started |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 2 s and pay the pile (`Served` signal); crowd (M3) = `LevelConfig.CrowdSize` dinos per nearby camp, client-only, calm bob / restless hops / breaking lunges, rush to the tables during a break. No order bubbles yet |
+| 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence tint per state, shake while Breaking, hidden while Broken, green flash + pop back to Calm, camera stomps/break shake; HUD hunger bar. No alarm sound (M9) |
 | 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect; pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
 | 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | not started |
 | 15 | Multiplier calc | `CashManager:GetCashMultiplier` | — | `EconomyConfig` | built (M2): no terms yet, always 1, cap 10 |
@@ -243,7 +249,7 @@ into the project file.
 | 37 | Contextual offers | | | | not started |
 | 38 | Analytics funnels | | | | not started |
 | 39 | HUD | — | `HudController` | | cash label done (M2); font = default TextLabel family, weight Black; rest of the HUD later |
-| 40 | Audio and juice | | | | not started |
+| 40 | Audio and juice | `SoundManager` (bridge `PlaySound`) | `MusicController` | `SoundConfig` | sound player built (2026-12-07): BGM crossfade + one-shot SFX (flat, at a position or a part); no sound ids yet |
 | 41 | Mobile pass | | | | not started |
 | 42 | Camera (top-down follow, zoom limits, occlusion fade) | — | `CameraController` | `CameraConfig` | built: follow + zoom, looks from the back toward the fence (flipped 2026-12-13); occlusion fade waits for M9 |
 | 43 | Camp work-area barrier (owner only) | `PlotManager` | | `PlotConfig` | half: Studio `FenceWall` blocks players at the fence line (`PlayerBarrier` group); owner-only entry not started |
@@ -269,6 +275,23 @@ First playable = M1–M5. **Next M1 tasks:** plots and camera are built. Left: c
 to 6 (Game Settings → Places, read-only from scripts), then a 6-player local test (Test → Clients and Servers): each player lands on a
 different plot, sign and camera facing correct, wheel/pinch zoom stays within 15–45. Max zoom doesn't reach the
 neighbours yet (see Camera); accepted for now, retune later.
+
+### M3 (built 2026-12-07)
+
+`ThreatManager` (server, on the 10 Hz `ZoneManager` tick) keeps each claimed camp's hunger and writes `Hunger`
+(whole number, only when it changes) and `FenceState` (Calm/Restless/Breaking/Broken) as attributes on the plot
+Model. `CustomerManager.Served` calms it; `CashManager:TakeFromPile` takes the break's share. Client:
+`CrowdController` (dinos), `FenceController` (fence + camera), `HudController` (hunger bar). Signals for M9 juice:
+`ThreatManager.StateChanged` / `.FenceBroken` (server), `FenceController.StateChanged` / `.FenceBroken` (client, own
+camp). Dino templates: `ReplicatedStorage.Assets.Dinosaurs` (Raptor, Stego, Trice, TRex; one mesh each, no scripts,
+anchored, non-colliding; LookVector = front). Each `DinoFence` is `ModelStreamingMode` Atomic.
+
+**Tested (solo, 2026-12-07):** Restless at 40 and Breaking at 75 at 1.2/s; meter held at 100 during grace; feeding 6
+items took 100 → 65 and put $30 on the pile; at grace end the fence broke, the pile went $30 → $21, the wallet stayed;
+10 s later Calm at 30. Raptors rushed to within 4 studs of the table and returned; the fence hid during the break.
+
+**Open for later:** order bubbles over tables (GDD §5.4), alarm sound and other audio (M9), the "Feast Bomb" offer
+(M8), bigger dinos per level (M5).
 
 ### M2 scope (lean, for the ~Dec 27 target)
 
@@ -306,7 +329,6 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 
 ## Open questions [DECIDE]
 
-2. Fence break: **soft fail** (dinos eat the tables and part of the cash pile, never the wallet, ~10 s) vs harsher. (#3)
 4. Title: *Feed the Dinos!*, *Feed the Hungry Dinos!*, *Don't Let the Dinos In!* — **open**, check Creator
    Exchange keywords first. (#7)
 5. Net-sweep source (reuse *Catch Chicken!* net code): **later experiment, not MVP**. (#8)
@@ -324,6 +346,13 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: M3 built: hunger meter, fence states, soft break with level-1 grace (`ThreatManager`, `ThreatConfig`),
+  raptor crowd (`CrowdController`), fence/camera effects (`FenceController`), HUD hunger bar. User's dinos moved to
+  `ReplicatedStorage.Assets.Dinosaurs`; fences Atomic. Open question #2 closed (soft fail). Place v62.
+
+- 2026-12-07: `MusicController` (BGM crossfade, one-shot SFX), `SoundManager` + bridge `PlaySound` for the server to
+  trigger them, `SoundConfig` (empty until sound ids are picked).
 
 - 2026-12-07: M2 finished. Cooked = grill skewer (`Assets.Models.CookedSkewer`), wrong-item flash, MAX label,
   log-scale cash tower, juice signals. Code review fixes: per-bridge rate limits, deposit budget always cleared,

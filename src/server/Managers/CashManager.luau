@@ -70,6 +70,22 @@ function CashManager:AddToPile(player: Player, amount: number)
 	end
 end
 
+-- Removes a fraction of the player's pile (fence break); the wallet is never touched. Returns the amount lost.
+function CashManager:TakeFromPile(player: Player, fraction: number): number
+	local pile = self._piles[player]
+	if not pile or pile <= 0 then
+		return 0
+	end
+	local lost = math.floor(pile * math.clamp(fraction, 0, 1))
+	local left = pile - lost
+	self._piles[player] = left
+	local plot = PlotManager:GetPlot(player)
+	if plot then
+		self:_ShowPile(plot, if left > 0 then left else nil)
+	end
+	return lost
+end
+
 function CashManager:_Collect(player: Player)
 	local amount = self._piles[player]
 	if not amount or amount <= 0 then
