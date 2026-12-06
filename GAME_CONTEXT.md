@@ -17,6 +17,15 @@ every level.
 **Goal (user's call, 2026-12-02):** steady ~400 average CCU for side income, not a mega-hit. Retention (D1/D7, play
 time) over virality. **Target ≤ 3 weeks to MVP.** MVP = levels 1–3 + rebirth.
 
+## Reference CCU log (*Sell Fish to Survive Winter*)
+
+Go/no-go check was due 2026-12-08 to 12-10. Log at the same time of day so readings compare.
+
+| Date | Time | CCU | Note |
+| --- | --- | --- | --- |
+| ~2026-12-02 | ? | ~8K | a few days after launch, likely ad-boosted |
+| 2026-12-13 (Sun) | 17:01 PHT (09:01 UTC, ~4 AM US Eastern) | 4.4K | US off-peak, so the daily peak is likely well above this |
+
 ## Pillars
 
 Every feature must serve at least one.
@@ -30,7 +39,8 @@ Every feature must serve at least one.
 ## Core loop
 
 ```
-coop pad → raw stack on back → machine (grill/pot/fryer) → feeding table → dinos eat & pay
+coop pad → chickens on back → chopping stump (chicken → raw meat) → machine (grill/pot/fryer)
+   → feeding table → dinos eat & pay
    → cash pile → walk over it → wallet (cash tower on back) → upgrade pads
    → all pads bought → NEXT pad → new camp (level + 1, Cash resets to 0)
 ```
@@ -39,8 +49,27 @@ Taught as **get the chicken → cook → feed → get cash → upgrade**.
 Session shape `[TUNE]`: first cash ≤ 45 s, first pad ≤ 90 s, first worker ~5 min, level 1 done in ~15–20 min.
 
 Key mechanics (details in the GDD §5):
-- **Carry stack:** one item type at a time, capacity 8 `[TUNE]`, 1 item per 0.12 s on a pad `[TUNE]`. Server owns
-  count and type; the stack visual is client-only.
+- **Carry stack:** one item type at a time, capacity 8 `[TUNE]`, 1 item per 0.12 s on a pad `[TUNE]`. **The client
+  runs the stack** (count, type, visual) so pickup feels instant on mobile (user's call, 2026-12-13). The server owns
+  everything the stack turns into: machine buffers/outputs, table stock, the cash pile and the wallet. It checks each
+  deposit (player on that pad, amount ≤ capacity, amount ≤ what the elapsed time allows) and each pickup from a
+  machine output (takes from the server's output count). Raw chicken is free, and cash is capped by server-side cook
+  and eat rates, so a cheating client can only save walking time. Built (M2): deposits drop the whole stack at once
+  (the items fly to the pad); the server allows 6 studs of slack and re-checks a deposit once after 0.5 s, because
+  it sees the character ~7 studs late (Studio test). The stack is carried **in front, arms out** (user's call); the
+  cash tower stays on the back. Items fly one by one from the pad onto the stack, and from the stack into the
+  table's display slots on delivery (each landing pops the table with Spr). The hold pose is the
+  `ServerStorage.Animations.CarryHold` KeyframeSequence; it plays only once published and its id is in
+  `CarryConfig.HoldAnimationId` (avatars use AnimationConstraint joints, so posing Motor6Ds in code doesn't work).
+  **Switching items** (stepping on a coop/output pad that gives another item) drops the stack (user's call): up to 5
+  items start in front of you at HRP height and fall with physics at 0.15× gravity, tossed and spinning, and shrink away after 4 s; the rest vanish. Dropped
+  items are client-only, in collision group `DroppedItems`, which doesn't collide with `Characters` (the local
+  character's parts are put in it on the client). Bridge `CarryDrop` empties the server budget.
+- **Items:** `Chicken` (coop, `Assets.BaseColored`), `RawMeat` (butchered, `Assets.Models.RawChicken`), `Cooked`
+  (same `RawChicken` model until a cooked model exists, user's call). In M2 the grill takes `Chicken` directly
+  (no stump yet); switch `MachineConfig.Grill.Input` to `RawMeat` when the stump ships.
+- **Cash pile:** on leave, whatever is on the pile is added to the saved wallet automatically (user's call, 2026-12-13).
+- **Unlock pads:** partial payments persist per pad in `LevelState.PadProgress` (user's call, 2026-12-13).
 - **Hunger/fence:** Calm → Restless → Breaking. Level 1 fence can't break before the first worker or 3 min in.
 - **Unlock pads:** revealed 1–2 at a time in a fixed order, geometric prices ×2.2–×2.8 per pad `[TUNE]`.
 - **Workers** on pre-baked waypoint paths (no PathfindingService), max 3 per level `[TUNE]`. **Conveyor** pad.
@@ -49,6 +78,105 @@ Key mechanics (details in the GDD §5):
 - **Companions (chicks):** gauge-timed egg hatch, Base → Gold → Diamond → Rainbow → Void. First hatch guaranteed Gold.
   Eggs are never sold for Robux.
 - **Multipliers:** one capped `GetCashMultiplier(player)`, worst case documented next to the config.
+
+## Camera and plot layout (GDD §7.1, decided 2026-12-06, user's call)
+
+Multiplayer servers, one private camp per player; the map, chat, events and leaderboards are shared.
+- **Camera (built, `CameraController` + `CameraConfig`):** fixed-angle follow camera, Scriptable, FOV 50, pitch 45°,
+  turned 30° off-axis (`YawOffset` −30) for a diagonal view. It looks **from the camp's back toward the dino fence**
+  (flipped 2026-12-13 after the playtest: from the front, stego-sized dinos covered the tables and the bottom third of
+  the screen). It turns with the owner's plot. Zoom by wheel / pinch: `DefaultZoom` 25, `MinZoom` 15, `MaxZoom` 45
+  `[TUNE]` (user's numbers). On 16:9, zoom 45 shows ~37 studs either side; the neighbour's edge is 63.6 studs from
+  your plot centre, so max zoom doesn't reach it (needs MaxZoom ~80 or a smaller gap).
+- **Back of the camp is low:** back wall logs are 2.6 studs tall and the back palms moved to the front corners, so
+  nothing behind the player blocks the camera. Side walls are 4.2–4.8 and can still cover the player near the back
+  corners until the occlusion fade (M9).
+- **Cash tower height cap** so a neighbour's tower never enters your view at the buffer distance.
+- **Occlusion fade:** anything between your camera and your character turns see-through on your screen only (M9).
+- **Work-area barrier (#43):** half done. Each plot's `Barrier.FenceWall` is an invisible wall on the fence line
+  (CollisionGroup `PlayerBarrier`, CanQuery/CanTouch off) so players can't walk into the dino queue. The
+  `PlayerBarrier` group doesn't collide with the `NPC` group: put dinos/workers that use physics in `NPC`.
+- Optional: join cutscene sweeps over neighbouring camps for 2–3 s.
+
+## Map (Studio, place v48)
+
+- **Layout:** 6 plots, 2 rows of 3, either side of an open hub (`Workspace.Plots/1..6`). Each camp is 79.2×79.2 studs
+  (scaled ×0.6 to fit the default character, then widened without resizing models). Plot centres at
+  x = −103.2 / 0 / 103.2, z = −57.6 (plots 1–3, rotated 180°) and z = 57.6 (plots 4–6). Spacing `[TUNE]` is recorded
+  as attributes on `Workspace.Plots`: `PlotSize` 79.2, `PlotGap` 24, `HubWidth` 36. Nothing reads them; moving plots
+  means re-pivoting the Models (and retuning `CameraConfig`).
+- **Plot 1 is the reference (user's call):** edit plot 1, then copy it to plots 2–6 (clone + pivot to each slot).
+  Edit inside Model `1`; don't ungroup it (PlotManager only sees numbered Models).
+- **Orientation:** plot-local −Z = front (hub side: dino queue + fence), +Z = back (processing row, next-section
+  pad, low back wall). `PrimaryPart` = `Base` (pivot = plot centre, ground level).
+- **Starting camp (what's in the plot):** chicken pen + `CoopPad` (back-left), `Grill` with `GrillInput` (12.2, 24)
+  and `GrillOutput` table in front of the fire (19.7, 16.2), one table `FeedingTable2` (middle) with its `DropOff`
+  spot inside the fence (z −19.4), `CashPile` strip (53.9 wide, z −14), `WorkerTent` (recruitment tent, always
+  there, user's call) at (30.9, −12.3), fence, walls, decor. Everything SmoothPlastic, no textures; Neon only on pad
+  rims and the fire. The static meat props on the output and feeding tables were removed: the tables now show
+  their real stock.
+- **Pads (M2):** gameplay spots are BaseParts tagged `Pad` with a `PadType` attribute (`Source`, `MachineInput`,
+  `MachineOutput`, `Table`, `CashPile`); machine pads also carry `MachineId` (`Grill`), and `GrillOutput.Top` has
+  `PadMargin` 2.5 (you stand beside the table). Tagged in every plot: `CoopPad.Base`, `GrillInput`,
+  `GrillOutput.Top`, `FeedingTable2.DropOff`, `CashPile`, plus the `DropOff`s of the hidden table templates. Item
+  counts are the server-set `Count` attribute; the pile's cash is `Cash` on `CashPile`.
+- **Unlockables start hidden (user's rule):** templates in `ServerStorage.PlotUnlocks`, stored **plot-local** (pivot
+  = their offset from the plot pivot), each with `UpgradeId`. The unlock system clones one and does
+  `clone:PivotTo(plot:GetPivot() * template:GetPivot())`. To edit one, drag a copy into plot 1, move it, and store it
+  back plot-local.
+
+  | Template | `UpgradeId` | Bought at | Plot-local position |
+  | --- | --- | --- | --- |
+  | `Stump` (butcher's chopping stump) | `HireButcher` | `HireButcherPad` (−12, 32) | (−12, 26.5), by the pen's right fence |
+  | `Conveyor` (3 × `Assets.ConveyorBelt` ×1.6, stump → grill input, towards the fire only, user's call) | `Conveyor` | `ConveyorPad` (−2, 32) | centre (0.1, 26.5), feeds the back of `GrillInput` |
+  | `FeedingTable1` (left) + `DropOff` | `FeedingTable1` | `UpgradePad1` (−33, −6), left wall | (−19, −22.2) |
+  | `FeedingTable3` (right) + `DropOff` | `FeedingTable3` | `UpgradePad2` (33, 14), right wall | (19, −22.2) |
+
+  Other pads: `UpgradePad3` (29.3, 6.4) still has `UpgradeId = WorkerTent`, but the tent is no longer an unlock
+  (purpose open, probably hiring workers); `UpgradePad4` (29.3, −1), `UpgradeId` still the template's placeholder `Rebirth`; `CoopPad` also
+  `Rebirth` (it's the source pad, not an unlock). **`NextSectionPad`** (8, 32.6), ×1.4 size, back centre,
+  `UpgradeId = NextSection`: unlocks the next section.
+- **Layout rules (user, 2026-12-13; checked by measurement 2026-12-13):**
+  - Pads stay off the walking routes coop → grill input → grill output → each table drop-off → coop (partial payment
+    drains cash on step). Every pad is ≥ 5.7 studs from every route.
+  - The coop → grill walk is clear of props: stump 5.5 studs off it; the conveyor only touches where it feeds the
+    back of the grill input (1.9 studs from the line to the pad centre).
+  - Everything you unlock starts hidden; the starting camp is the coop, the grill, one table and the recruitment tent.
+  - Table drop-off spots go on the inside of the fence.
+  - Processing sits next to the pen (pen → stump → belt → fire); the long carry is cooked food → tables
+    (grill output → middle drop-off ~37 studs).
+  - Automation/unlock pads sit next to what they unlock but off the routes (behind the processing row = the
+    camera side now; table pads on the side walls by their tables).
+- **Barrier (for now, user's call):** each plot's `Barrier` model has 4 invisible 40-stud walls on the base's outer
+  edge plus `FenceWall`; players can't leave their plot. Open it when players should visit the hub or other camps.
+- **Pen chickens (built):** 14 per pen, tagged `PenChicken`, each with its own `AnimationController` (Idle/Walk/Run).
+  `CreatureController` makes them wander inside the fence posts on each client (idle 1.5–4.5 s, walk 3 or run 7
+  studs/s); creatures farther than 90 studs from your character are frozen (no animation, no movement).
+  `CreatureConfig` holds the numbers, including `FacingYawOffset` if they walk backwards.
+- **Streaming:** `StreamingTargetRadius` 128 (was 1024), `StreamOutBehavior` Opportunistic, so far camps unload
+  (4 of 6 pens load from plot 1). Each `ChickenPen` and each chicken is `ModelStreamingMode` Atomic, so a pen
+  arrives whole. Future dinos should use the same radius gate.
+- **Assets:** chickens are the user's `ReplicatedStorage.Assets.BaseColored` variants; fire VFX is a clone of `Workspace.FirePart`; logs are stretched clones of `Workspace.Log`;
+  `RawChicken`, `Tent`, `Stump` and `ConveyorBelt` in `ReplicatedStorage.Assets.Models`; palms are a vetted toolbox model
+  (`ServerStorage.MapAssets.Palm`).
+- **Known gaps:** `Players.MaxPlayers` is 60 (should be 6, set it in Game Settings); the 6-player local test hasn't been run; no world ground
+  past the plots (a ground part exists under the plots, check coverage behind the back wall); Studio API access is
+  off, so data doesn't save in Studio; `rbxassetid://203785492` fails to load on every join (not from our code).
+  Fence has gaps where the hidden tables go (the `FenceWall` still blocks players).
+
+## Lighting (`default.project.json` → `Lighting`)
+
+Bright pastel high-exposure tycoon look (like *Sell Fish to Survive Winter*), warmed for a tropical jungle camp: soft
+short shadows never black, low contrast, matte surfaces, bloom only on Neon (pads, fire), light distant haze. All
+values `[TUNE]` (estimated by eye, 2026-12-06). Rojo syncs them, so tune in Studio and copy the numbers back here and
+into the project file.
+
+- **Lighting:** Technology ShadowMap, Brightness 2.5, ExposureCompensation 0.3, Ambient (140,135,150),
+  OutdoorAmbient (180,170,165), ColorShift_Top (255,245,230), ColorShift_Bottom (0,0,0), EnvironmentDiffuseScale 1,
+  EnvironmentSpecularScale 0.2, GlobalShadows true, ShadowSoftness 0.6, ClockTime 13.5, GeographicLatitude 30.
+- **ColorCorrection** (ColorCorrectionEffect): Brightness 0.03, Contrast 0.05, Saturation 0.15, TintColor (255,240,225).
+- **Bloom** (BloomEffect): Intensity 0.3, Size 24, Threshold 1.6.
+- **Atmosphere:** Density 0.2, Offset 0, Haze 0, Glare 0, Color (215,225,210), Decay (150,170,190).
 
 ## Decisions
 
@@ -63,29 +191,36 @@ Key mechanics (details in the GDD §5):
 | 2026-12-03 | Offline earnings yes, capped ~8 h `[TUNE]`, collected by the player. | **user's call** |
 | 2026-12-06 | Project name `DontLetTheDinos`, plots in `Workspace.Plots/1..6`, label "<DisplayName>'s Camp". | **user's call** (M1 setup plan) |
 | 2026-12-06 | Foundation copied from Lugawan, minus BetterPath, NeoHotbar, Satchel, RaycastHitbox, windshake. | **user's call** (M1 setup plan) |
+| 2026-12-13 | Go: keep building (reference at 4.4K CCU at a US off-peak hour). Launch target **~Dec 27** to catch the holiday break; scope cuts decided as we go. | **user's call** |
+| 2026-12-13 | #6: cash pile converts to the wallet on leave (added to saved data automatically). #2: partial pad payments persist. Carry stack runs on the client; server validates deposits and owns everything downstream (see Core loop). | **user's call** |
+| 2026-12-06 | Chopping stump between the coop and the grill: chickens are processed into raw meat there before cooking. How it works (pad, timing) is still open. | **user's call** |
+| 2026-12-06 | Recruitment tent (`WorkerTent`) is always in the camp, not an unlock. `Assets.Models.RawChicken` is the butchered chicken and, until a cooked model exists, the cooked one too. | **user's call** |
+| 2026-12-06 | Carry stack in front of the player with arms raised (real animation, not on the back); stacking fly-in on pickup and delivery; tables pop with Spr and return to their size. | **user's call** |
+| 2026-12-06 | UI main font: the default TextLabel font with weight Black (`Enum.FontWeight.Heavy`), starting with the HUD. | **user's call** |
+| 2026-12-06 | Multiplayer servers, one private camp per player. Top-down follow camera with limited zoom, buffer strips between camps, low camp edges, occlusion fade, owner-only work area (see Camera and plot layout). | **user's call** |
 
 ## System Status (MVP)
 
 | # | System | Server | Client | Config | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Bootstrap | `runtime.server` | `runtime.client` | — | not started |
-| 2 | Player data | `DataManager` | `DataController` | `DataConfig` | not started |
-| 3 | Plots | `PlotManager` | — | `PlotConfig` | not started |
-| 4 | Bridges | `shared/Bridges.luau` | | | not started |
-| 5 | Loading screen | — | `first/LoadingScreen` | | not started |
-| 6 | Debug commands | `CmdrManager` | `CmdrController` | `CmdrConfig` | not started |
-| 7 | Zone/Pad framework | `ZoneManager` | `ZoneController` | `ZoneConfig` | not started |
-| 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | not started |
-| 9 | Source (coop) | `ZoneManager` | coop VFX | `LevelConfig` | not started |
-| 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | not started |
-| 11 | Feeding tables + crowd | `CustomerManager` | `CrowdController` | `CustomerConfig` | not started |
+| 1 | Bootstrap | `runtime.server` | `runtime.client` | — | built (2026-12-06), not playtested |
+| 2 | Player data | `DataManager` | `DataController` | `DataConfig` | built (2026-12-06), not playtested |
+| 3 | Plots | `PlotManager` | — | `PlotConfig` | built (2026-12-06); art-pass plots `Workspace.Plots/1..6` in Studio (place v23, 66×66), solo-tested; 6-player test pending |
+| 4 | Bridges | `shared/Bridges.luau` | | | built (empty) |
+| 5 | Loading screen | — | `first/LoadingScreen` | | built (2026-12-06), not playtested |
+| 6 | Debug commands | `CmdrManager` | `CmdrController` | `CmdrConfig` | built (`givecash`, `wipedata`), not playtested |
+| 7 | Zone/Pad framework | `ZoneManager` | (in `CarryController`) | `ZoneConfig` | built (M2, solo-tested): tagged pads, one 10 Hz server tick, owner check, `Count` attribute; shared rules in `shared/Pads.luau` |
+| 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | built (M2, solo-tested): client stack on your back, server budget checks deposits/pickups |
+| 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | built (M2): free chicken every 0.12 s; no coop VFX |
+| 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill built (M2, solo-tested): input → 0.4 s/item → output (was 1.5, "really slow", user); Spr table pop + sparkle burst on cook |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` (M3) | `CustomerConfig` | tables built (M2): eat 1 per 2 s, pay the pile; no dinos yet |
 | 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | not started |
-| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | not started |
+| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | built (M2, solo-tested): walk the strip to collect; pile → wallet on leave (untested, Studio can't save); bill stacks on pile and back |
 | 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | not started |
-| 15 | Multiplier calc | `MultiplierService` | — | `EconomyConfig` | not started |
+| 15 | Multiplier calc | `CashManager:GetCashMultiplier` | — | `EconomyConfig` | built (M2): no terms yet, always 1, cap 10 |
 | 16 | Levels/camps | `LevelManager` | `LevelController` | `LevelConfig` | not started |
 | 17 | Workers | `WorkerManager` | `WorkerController` | `WorkerConfig` | not started |
-| 18 | Conveyor | `ConveyorManager` | `ConveyorController` | `ConveyorConfig` | not started |
+| 18 | Conveyor | `ConveyorManager` | `ConveyorController` | `ConveyorConfig` | template in `ServerStorage.PlotUnlocks.Conveyor` (stump → grill input, `UpgradeId = Conveyor`, hidden until bought); code not started |
 | 19 | Player stat upgrades | `UnlockManager` | | | not started |
 | 20 | Rebirth | `RebirthManager` | UI | `RebirthConfig` | not started |
 | 20b | Trophy wall | `EmpireManager` | `EmpireController` | `EmpireConfig` | not started |
@@ -102,9 +237,11 @@ Key mechanics (details in the GDD §5):
 | 36 | Shop UI + pathways | | | | not started |
 | 37 | Contextual offers | | | | not started |
 | 38 | Analytics funnels | | | | not started |
-| 39 | HUD | | | | not started |
+| 39 | HUD | — | `HudController` | | cash label only (M2); font = default TextLabel family, weight Black |
 | 40 | Audio and juice | | | | not started |
 | 41 | Mobile pass | | | | not started |
+| 42 | Camera (top-down follow, zoom limits, occlusion fade) | — | `CameraController` | `CameraConfig` | built: follow + zoom, looks from the back toward the fence (flipped 2026-12-13); occlusion fade waits for M9 |
+| 43 | Camp work-area barrier (owner only) | `PlotManager` | | `PlotConfig` | half: Studio `FenceWall` blocks players at the fence line (`PlayerBarrier` group); owner-only entry not started |
 
 Later (not MVP): Index (#22), daily gift (#25), trucks (#26), co-op helpers (#29), invite reward (#30), codes (#33),
 Bones/Exchange/Empire Shop/Previous Camp (#20d, Update 1).
@@ -113,7 +250,7 @@ Bones/Exchange/Empire Shop/Previous Camp (#20d, Update 1).
 
 | # | Milestone | Done when |
 | --- | --- | --- |
-| M1 | Greybox + plots | 6 players each spawn on their own greybox camp |
+| M1 | Greybox + plots + camera | 6 players each spawn on their own greybox camp; buffer strips and zoom limits tuned so neighbours show only at max zoom |
 | M2 | Core loop | Coop → grill → table → cash pile → wallet works for one player, data saves |
 | M3 | Tension | Hunger meter, fence states, soft break |
 | M4 | Unlocks + workers + conveyor | Level 1 can be fully bought out; workers and conveyor run it |
@@ -123,14 +260,43 @@ Bones/Exchange/Empire Shop/Previous Camp (#20d, Update 1).
 | M8 | Monetization + analytics + feedback | Every product grants exactly once; funnels fire, split by device |
 | M9 | Polish + launch | Models, VFX, audio, mobile pass, title, 10+ thumbnails, detail page; then ads |
 
-First playable = M1–M5. **Next M1 task:** greybox 6 plots in Studio (`Workspace.Plots/1..6`, each a Model with an
-`OwnerSpawn` part and an `OwnerName` TextLabel). Play errors until `Workspace.Plots` exists (PlotManager asserts).
+First playable = M1–M5. **Next M1 tasks:** plots and camera are built. Left: commit the camera code, set Max Players
+to 6 (Game Settings → Places, read-only from scripts), then a 6-player local test (Test → Clients and Servers): each player lands on a
+different plot, sign and camera facing correct, wheel/pinch zoom stays within 15–45. Max zoom doesn't reach the
+neighbours yet (see Camera); accepted for now, retune later.
+
+### M2 scope (lean, for the ~Dec 27 target)
+
+**Done when:** one player runs coop → grill → table → cash pile → wallet on their own plot, Cash and
+`TotalCashEarned` save, and a second player can't use the first player's pads.
+
+| In | Notes |
+| --- | --- |
+| #7 Zone/Pad framework (minimal) | Tagged pad parts on the starting-camp spots (`CoopPad`, `GrillInput`, `GrillOutput`, `FeedingTable2.DropOff`, `CashPile`); enter/leave + one server tick loop; owner check. Must also work on pads cloned in later from `ServerStorage.PlotUnlocks` (M4) |
+| #8 Carry stack (client) | `CarryController`: count/type/visual on the back. Server side = deposit/pickup validation only |
+| #9 Coop source | Free raw chicken at the pickup rate |
+| #10 Grill | Buffer → cook time per item → output count, all server-side. No upgrades, no chef animation |
+| #11 Feeding tables (no crowd) | Table stock; server "eats" at a fixed rate and pays to the cash pile. Dino visuals wait for M3 |
+| #13 Cash pile + wallet | Walk over to collect into `Cash` (+ `TotalCashEarned`); pile → wallet on leave. Simple stacked-bills tower, no fly-in animation |
+| #15 `GetCashMultiplier` | One function returning the capped product of terms; every term is 1 for now |
+| HUD cash label | Just the number, so the wallet is visible. Font: the TextLabel default family at weight Black (`Enum.FontWeight.Heavy`, 900) |
+| `givecash` already exists | Use it to test |
+
+Configs: `ZoneConfig`, `CarryConfig`, `MachineConfig`, `CustomerConfig`, `EconomyConfig`, `LevelConfig` (level 1 only:
+product, value, machine id). No new data keys (Cash and `TotalCashEarned` exist).
+
+**Out (later milestones):** hunger/fence and dino crowd (M3), unlock pads + partial payment (M4), workers, conveyor,
+machine upgrades, sounds/juice, wrong-item flash (do it if cheap).
+
+**Guide playtest (2026-12-07, solo):** loop works. 8 chickens → grill 3.2 s → table eats 16 s → $40, collected by
+walking the strip. The table (1 per 2 s) is the bottleneck, which is what makes the 2nd table a good first pad.
+Gaps: cooked food uses the raw-chicken model (raw and cooked look the same); wrong item on a pad does nothing, with no
+feedback (GDD §5.1 wants a red flash + "nope"); no "full" indicator on the stack; $40 shows as a single bill on the back;
+carry hold pose not published; save, rejoin, pile → wallet on leave and the second-player pad check are untested.
 
 ## Open questions [DECIDE]
 
-1. Pad payment: **partial payment persists per pad** vs pay all at once. (#2)
 2. Fence break: **soft fail** (dinos eat the tables and part of the cash pile, never the wallet, ~10 s) vs harsher. (#3)
-3. Cash pile on leave: **converts to wallet** (not saved as a pile). (#6)
 4. Title: *Feed the Dinos!*, *Feed the Hungry Dinos!*, *Don't Let the Dinos In!* — **open**, check Creator
    Exchange keywords first. (#7)
 5. Net-sweep source (reuse *Catch Chicken!* net code): **later experiment, not MVP**. (#8)
@@ -148,4 +314,78 @@ First playable = M1–M5. **Next M1 task:** greybox 6 plots in Studio (`Workspac
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-06: Pen chickens animated and wandering (`CreatureController`, `CreatureConfig`, tag `PenChicken`);
+  streaming tightened (target 128, opportunistic stream-out, pens/chickens Atomic). Carry stack's bottom at the
+  HRP's height; drops start at HRP height with 0.15× gravity. Place v55.
+
+- 2026-12-06: Drop-on-switch added (max 5 physics items, 4 s, floaty fall, no player collision). Collision groups
+  `Characters` and `DroppedItems` registered in the place. Place v53.
+
+- 2026-12-06: Output-table pickup slowed (user: "too fast"): items leave 0.15 s apart (`CarryConfig.PickupStagger`)
+  and stay hidden on the table until their turn; 8 items now land over ~1.5 s.
+
+- 2026-12-06: Item flights slowed (0.45 s each, 0.08 s apart, user: "smoother"). Tables hold back their display
+  until each delivered item lands (no doubles). Table pop no longer stutters: it springs up, holds while items land,
+  then springs back once (was snapping to full size per item).
+
+- 2026-12-06: Carry stack moved to the front; hold pose `ServerStorage.Animations.CarryHold` made (needs publishing).
+  Items fly onto the stack and into table slots; deliveries pop the table per item. Fixed tables staying ~1.67× big
+  after a pop (their base scale is 0.6; the pop now springs relative to it). Grill `CookTime` 1.5 → 0.4. Place v50.
+
+- 2026-12-06: M2 core loop built and solo-tested in Studio (coop → grill → output → table → pile → wallet, $20 in
+  one run): `ZoneManager`, `CarryManager`, `MachineManager`, `CustomerManager`, `CashManager`; `CarryController`,
+  `MachineController`, `CashTowerController`, `HudController`; `ZoneConfig`, `CarryConfig`, `MachineConfig`,
+  `CustomerConfig`, `EconomyConfig`, `LevelConfig`; bridges `CarryDeposit`/`CarryPickup`. Studio: pads tagged,
+  tent placed in every plot (removed from `PlotUnlocks`), table meat props removed. Place v48.
+
+- 2026-12-06: UI font decided: the TextLabel default family, weight Black (Heavy). `Workspace.Log` anchored (place
+  v44); Max Players has to be set in Game Settings (read-only from scripts).
+
+- 2026-12-13: Playtest fixes. Camera flipped to look from the back toward the fence; back wall lowered to 2.6, back
+  palms moved to the front corners. Player-only `FenceWall` on the fence line (`PlayerBarrier` collision group, half
+  of #43). Processing row moved back (z 24/26.5) so the coop → grill walk is clear; pads moved off all walking
+  routes (table pads to the side walls). Drop-off spots inside the fence; cash strip pulled in to z −14.
+  Unlockables (stump, conveyor, left/right tables, tent) moved to `ServerStorage.PlotUnlocks` (plot-local), so the
+  starting camp is coop + grill + one table. Plots 2–6 recopied from plot 1. Place v43.
+- 2026-12-06: Asset templates moved to `ReplicatedStorage.Assets` (`BaseColored`, `Pads`). Plot pads + their signs
+  replaced by `Assets.Pads.Pad` clones (no art, text or price yet).
+- 2026-12-06: Lighting setup (all `[TUNE]`) added to `default.project.json`, see Lighting.
+- 2026-12-13: Decided #2 (partial payment) and #6 (pile → wallet on leave); carry stack on the client with
+  server-validated deposits. M2 scope written under Milestones.
+- 2026-12-13: Go decision; launch target ~Dec 27.
+- 2026-12-13: Added reference CCU log (4.4K at a US off-peak hour, two weeks after launch).
+- 2026-12-06: User re-arranged plot 1 (tent front-right, output table in front of the fire, cash pile as a strip
+  behind the tables). Pads re-laid around it, `NextSectionPad` added at the back centre; plots 2–6 are clones of
+  plot 1, which is now the reference.
+- 2026-12-06: Processing moved next to the pen in a back row (stump → 3-segment belt → fire → output table);
+  the long walk is now grill output → serving tables (~43 studs). OwnerSpawn moved to open ground. Plot 1 was
+  found ungrouped mid-edit and regrouped into Model `1`.
+- 2026-12-06: Camps widened to 79.2×79.2. Route spread out: stump front-left, grill + input + output moved to
+  front-right of centre on the same row, belt now 4 segments ×1.6 scale (~30 studs stump → fire). Barriers rebuilt.
+- 2026-12-06: Conveyor upgrade now uses the user's `ConveyorBelt` model (2 segments, stump → grill input, tagged
+  `UpgradeId = Conveyor`); placeholder belt removed, template moved to `ReplicatedStorage.Assets.ConveyorBelt`.
+- 2026-12-06: Invisible `Barrier` walls around every plot; players can't leave their plot for now.
+- 2026-12-06: Worker shed replaced by the user's tent (`WorkerTent`, template in `ReplicatedStorage.Assets.Tent`);
+  the crate beside the old shed removed (it overlapped the tent).
+- 2026-12-06: Stump moved in front of the coop pad; `Conveyor` belt stump → grill input; `HireButcherPad` and
+  `ConveyorPad` added in front of them. Layout patterns written down under Map.
+- 2026-12-06: Chopping `Stump` added to every plot between the coop and the grill (chicken → raw meat). Template
+  moved to `ReplicatedStorage.Assets.Stump`.
+- 2026-12-06: Camera moved to the left side (`YawOffset` −30) and lowered to a 45° pitch.
+- 2026-12-06: Camps widened 10% (66×66, models unchanged, layout spread out); ferns removed; camera turned 30°
+  to the side (`CameraConfig.YawOffset`). Place v23.
+- 2026-12-06: Map shrunk ×0.6 to fit the player (plots 60×60, gap 24, hub 36); camera zoom 15–45 (default 25).
+- 2026-12-06: CameraController + CameraConfig: top-down follow camera facing each plot's back, wheel/pinch zoom
+  45–115 (default 80), tuned with the 40-stud gap. GAME_CONTEXT gets a Map section for the current layout.
+- 2026-12-06: No grass in front of the plots (user's call): the queue area is open dirt (`Base` recoloured,
+  `CrowdArea` now an invisible helper marking the queue zone, entrance path removed).
+- 2026-12-06: Pen chickens swapped to the `BaseColored` models, campfire uses `FirePart`. Saved as place v13.
+- 2026-12-06: Plots rebuilt to match the reference art (log walls, rail fence, 3 tables, pads, pen, grill, shed),
+  SmoothPlastic only, saved as place v10. Solo Play still claims plot 1 correctly.
+- 2026-12-06: M1 greybox: 6 identical plots + hub/buffer strips built in Studio and saved (place v7). Solo Play
+  claims plot 1 with "<DisplayName>'s Camp", no PlotManager warnings. System #3 status updated.
+- 2026-12-06: M1 foundation committed (bootstrap, data, plots, bridges, loading screen, Cmdr): systems 1–6 → built.
+- 2026-12-06: Synced with GDD update: camera and plot layout (§7.1), systems #42 Camera and #43 work-area barrier,
+  M1 now includes camera + buffer tuning.
 

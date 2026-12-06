@@ -63,7 +63,8 @@ BridgeNet2.AllPlayers()   BridgeNet2.Players({ Player })   BridgeNet2.PlayersExc
 - The server's `OnServerInvoke` runs inside BridgeNet2's receive loop, so a handler that yields stalls it. For a
   request that yields (path checks, DataStore), use a request bridge plus a reply bridge and `task.spawn` the handler.
 
-In this repo: bridge names live in `src/shared/Bridges.luau` (empty so far; add each name there before using it).
+In this repo: bridge names live in `src/shared/Bridges.luau` (`CarryDeposit` fire, `CarryPickup` invoke, `CarryDrop` fire; add each name
+there before using it). `CarryManager` is the reference for a non-yielding `OnServerInvoke` with payload checks.
 
 ## Trove — 1.8.0 — cleanup
 
@@ -195,6 +196,10 @@ Spr.completed(instance, callback)
 **The third argument is a frequency in Hz, not a duration.** To animate over a known time, convert the
 duration to a frequency first. Call `Spr.stop(instance)` on cleanup; a spring left running on a destroyed
 instance is a leak.
+
+In this repo: Spr can't drive `Model:ScaleTo`, so `MachineController` springs a `NumberValue` multiplier and calls
+`ScaleTo(baseScale * value)` from its `Changed` (the table pop). Multiply by `GetScale()` read at start: the map's
+models are scaled 0.6, and `ScaleTo(1)` would leave them 1.67× too big. `CarryController` springs item `Size` for the stack pop-in.
 
 ## ZonePlus — 3.2.0 — region enter/exit
 

@@ -1,0 +1,57 @@
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Pads = require(Shared.Pads)
+local CustomerConfig = require(Shared.Configs.CustomerConfig)
+local LevelConfig = require(Shared.Configs.LevelConfig)
+
+local CashManager
+local DataManager
+local PlotManager
+local ZoneManager
+
+-- Feeding tables eat their stock at a fixed rate and pay the plot owner's cash pile. Dinos come in M3.
+local CustomerManager = {
+	_timers = setmetatable({}, { __mode = "k" }) :: { [BasePart]: number },
+}
+
+function CustomerManager:OnInit()
+	CashManager = require(script.Parent.CashManager)
+	DataManager = require(script.Parent.DataManager)
+	PlotManager = require(script.Parent.PlotManager)
+	ZoneManager = require(script.Parent.ZoneManager)
+end
+
+function CustomerManager:OnStart()
+	if CustomerConfig.EatInterval <= 0 then
+		warn("CustomerManager: CustomerConfig.EatInterval must be positive")
+	end
+	ZoneManager.Ticked:Connect(function(dt: number)
+		self:_Tick(dt)
+	end)
+end
+
+function CustomerManager:_Tick(dt: number)
+	for _, pad in ZoneManager:GetPadsOfType("Table") do
+		local plot = ZoneManager:GetPlotOf(pad)
+		local owner = plot and PlotManager:GetOwner(plot)
+		-- No owner or no data yet: hold the stock, nobody could be paid.
+		if Pads.GetCount(pad) <= 0 or not owner or not DataManager:IsLoaded(owner) then
+			self._timers[pad] = nil
+			continue
+		end
+		local timer = (self._timers[pad] or 0) + dt
+		if timer >= CustomerConfig.EatInterval then
+			timer -= CustomerConfig.EatInterval
+			local level = LevelConfig.Levels[DataManager:Get(owner, "Level")] or LevelConfig.Levels[1]
+			if ZoneManager:TakeCount(pad, 1) > 0 then
+				CashManager:AddToPile(owner, level.ProductValue * CashManager:GetCashMultiplier(owner))
+			end
+		end
+		self._timers[pad] = timer
+	end
+end
+
+return CustomerManager

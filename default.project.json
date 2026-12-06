@@ -31,6 +31,80 @@
           "$path": "src/client"
         }
       }
+    },
+
+    "Lighting": {
+      "$properties": {
+        "Technology": "ShadowMap",
+        "Brightness": 2.5,
+        "ExposureCompensation": 0.3,
+        "Ambient": [
+          0.549,
+          0.5294,
+          0.5882
+        ],
+        "OutdoorAmbient": [
+          0.7059,
+          0.6667,
+          0.6471
+        ],
+        "ColorShift_Top": [
+          1.0,
+          0.9608,
+          0.902
+        ],
+        "ColorShift_Bottom": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "EnvironmentDiffuseScale": 1,
+        "EnvironmentSpecularScale": 0.2,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.6,
+        "ClockTime": 13.5,
+        "GeographicLatitude": 30
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": 0.03,
+          "Contrast": 0.05,
+          "Saturation": 0.15,
+          "TintColor": [
+            1.0,
+            0.9412,
+            0.8824
+          ]
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.3,
+          "Size": 24,
+          "Threshold": 1.6
+        }
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.2,
+          "Offset": 0,
+          "Haze": 0,
+          "Glare": 0,
+          "Color": [
+            0.8431,
+            0.8824,
+            0.8235
+          ],
+          "Decay": [
+            0.5882,
+            0.6667,
+            0.7451
+          ]
+        }
+      }
     }
   }
 }

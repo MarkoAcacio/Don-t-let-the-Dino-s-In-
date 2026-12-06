@@ -1,0 +1,220 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Packages = ReplicatedStorage.Packages
+local BridgeNet2 = require(Packages.BridgeNet2)
+local Trove = require(Packages.Trove)
+
+local Shared = ReplicatedStorage.Shared
+local Bridges = require(Shared.Bridges)
+local Pads = require(Shared.Pads)
+local CarryConfig = require(Shared.Configs.CarryConfig)
+local LevelConfig = require(Shared.Configs.LevelConfig)
+local MachineConfig = require(Shared.Configs.MachineConfig)
+
+local DataManager
+local ZoneManager
+
+-- The client runs the stack (user's call). The server keeps a budget of what each player could really be carrying
+-- and only credits deposits up to it, so a cheating client can save walking time but never make items.
+type Budget = { Item: string?, Amount: number }
+
+local CarryManager = {
+	_budgets = {} :: { [Player]: Budget },
+	_lastRequest = {} :: { [Player]: number },
+	_troves = {} :: { [Player]: Trove.Trove },
+}
+
+local function getLevel(player: Player): number
+	return DataManager:Get(player, "Level") or 1
+end
+
+local function readRequest(content: any): (BasePart?, number?)
+	if typeof(content) ~= "table" then
+		return nil, nil
+	end
+	local pad, count = content.Pad, content.Count
+	if typeof(pad) ~= "Instance" or not pad:IsA("BasePart") then
+		return nil, nil
+	end
+	if typeof(count) ~= "number" or count ~= count or count < 1 then
+		return nil, nil
+	end
+	return pad, math.min(math.floor(count), CarryConfig.Capacity)
+end
+
+function CarryManager:OnInit()
+	DataManager = require(script.Parent.DataManager)
+	ZoneManager = require(script.Parent.ZoneManager)
+end
+
+function CarryManager:OnStart()
+	self:_Validate()
+
+	Players.PlayerAdded:Connect(function(player)
+		self:_OnPlayerAdded(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		local trove = self._troves[player]
+		if trove then
+			trove:Destroy()
+		end
+		self._troves[player] = nil
+		self._budgets[player] = nil
+		self._lastRequest[player] = nil
+	end)
+	for _, player in Players:GetPlayers() do
+		self:_OnPlayerAdded(player)
+	end
+
+	ZoneManager.Ticked:Connect(function(dt: number)
+		self:_AccrueSources(dt)
+	end)
+
+	BridgeNet2.ReferenceBridge(Bridges.CarryDeposit):Connect(function(player: Player, content: any)
+		self:_OnDeposit(player, content)
+	end)
+	BridgeNet2.ReferenceBridge(Bridges.CarryDrop):Connect(function(player: Player)
+		-- Only ever empties the player's own budget, so it needs no payload checks or rate limit (and a pickup
+		-- usually follows on the next frame, which the limit would refuse).
+		if self._budgets[player] then
+			self._budgets[player] = { Item = nil, Amount = 0 }
+		end
+	end)
+	-- Must not yield: it runs inside BridgeNet2's receive loop.
+	BridgeNet2.ReferenceBridge(Bridges.CarryPickup).OnServerInvoke = function(player: Player, content: any)
+		return self:_OnPickup(player, content)
+	end
+end
+
+function CarryManager:_OnPlayerAdded(player: Player)
+	if self._troves[player] then
+		return
+	end
+	local trove = Trove.new()
+	self._troves[player] = trove
+	self._budgets[player] = { Item = nil, Amount = 0 }
+	-- The client's stack resets with the character, so the budget does too.
+	trove:Connect(player.CharacterAdded, function()
+		self._budgets[player] = { Item = nil, Amount = 0 }
+	end)
+end
+
+function CarryManager:_IsRateLimited(player: Player): boolean
+	local now = os.clock()
+	if now - (self._lastRequest[player] or 0) < CarryConfig.RequestInterval then
+		return true
+	end
+	self._lastRequest[player] = now
+	return false
+end
+
+function CarryManager:_AccrueSources(dt: number)
+	for player, budget in self._budgets do
+		local pad = ZoneManager:GetCurrentPad(player)
+		if not pad or Pads.GetType(pad) ~= "Source" then
+			continue
+		end
+		local item = Pads.GetOutputItem(pad, getLevel(player))
+		if not item or (budget.Item ~= nil and budget.Item ~= item) then
+			continue
+		end
+		if budget.Item == nil then
+			-- The client takes its first item the moment it steps on.
+			budget.Item = item
+			budget.Amount = 1 + CarryConfig.SourceSlack
+		else
+			budget.Amount += dt / CarryConfig.PickupInterval
+		end
+		budget.Amount = math.min(budget.Amount, CarryConfig.Capacity + CarryConfig.SourceSlack)
+	end
+end
+
+function CarryManager:_OnDeposit(player: Player, content: any)
+	local pad, count = readRequest(content)
+	local budget = self._budgets[player]
+	if not pad or not count or not budget or self:_IsRateLimited(player) then
+		return
+	end
+	local item = budget.Item
+	-- A deposit means the client's stack is now empty, whatever we credit; this also clears any drift.
+	self._budgets[player] = { Item = nil, Amount = 0 }
+
+	local amount = math.min(count, math.floor(budget.Amount), CarryConfig.Capacity)
+	if not item or amount <= 0 or Pads.GetInputItem(pad, getLevel(player)) ~= item then
+		return
+	end
+	if ZoneManager:IsOnPad(player, pad) then
+		ZoneManager:AddCount(pad, amount)
+		return
+	end
+	-- The server sees the character a moment late; give it one more look before refusing.
+	local trove = self._troves[player]
+	if trove then
+		trove:Add(task.delay(CarryConfig.DepositRecheckDelay, function()
+			if player.Parent == Players and ZoneManager:IsOnPad(player, pad) then
+				ZoneManager:AddCount(pad, amount)
+			end
+		end))
+	end
+end
+
+function CarryManager:_OnPickup(player: Player, content: any): number
+	local pad, count = readRequest(content)
+	local budget = self._budgets[player]
+	if not pad or not count or not budget or self:_IsRateLimited(player) then
+		return 0
+	end
+	if Pads.GetType(pad) ~= "MachineOutput" or not ZoneManager:IsOnPad(player, pad) then
+		return 0
+	end
+	local item = Pads.GetOutputItem(pad, getLevel(player))
+	if not item then
+		return 0
+	end
+	if budget.Item ~= item then
+		-- The client only asks with an empty stack or the same item, so a different budget is stale.
+		budget.Item = item
+		budget.Amount = 0
+	end
+	local space = CarryConfig.Capacity - math.floor(budget.Amount)
+	local taken = ZoneManager:TakeCount(pad, math.min(count, space))
+	budget.Amount += taken
+	return taken
+end
+
+function CarryManager:_Validate()
+	local function checkItem(where: string, item: any)
+		if not CarryConfig.Items[item] then
+			warn(`CarryManager: {where} uses item "{tostring(item)}", not in CarryConfig.Items`)
+		end
+	end
+	for level, data in LevelConfig.Levels do
+		checkItem(`level {level} SourceItem`, data.SourceItem)
+		checkItem(`level {level} Product`, data.Product)
+		if typeof(data.ProductValue) ~= "number" or data.ProductValue <= 0 then
+			warn(`CarryManager: level {level} has no positive ProductValue`)
+		end
+	end
+	for id, machine in MachineConfig.Machines do
+		checkItem(`machine "{id}" Input`, machine.Input)
+		checkItem(`machine "{id}" Output`, machine.Output)
+		if typeof(machine.CookTime) ~= "number" or machine.CookTime <= 0 then
+			warn(`CarryManager: machine "{id}" has no positive CookTime`)
+		end
+	end
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	for id, item in CarryConfig.Items do
+		local node: Instance? = assets
+		for _, name in string.split(item.Asset, ".") do
+			node = node and node:FindFirstChild(name)
+		end
+		if not node then
+			warn(`CarryManager: item "{id}" asset ReplicatedStorage.Assets.{item.Asset} is missing`)
+		end
+	end
+end
+
+return CarryManager
