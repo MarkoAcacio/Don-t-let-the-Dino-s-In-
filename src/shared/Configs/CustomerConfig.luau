@@ -17,18 +17,21 @@ local CustomerConfig = {
 	YawJitter = 10,
 	-- Studs between the front row's nose and the fence/table at full press, and how far the dinos press forward.
 	ClearOfFence = 0.3,
-	Press = 1.2,
+	Press = 2,
 	-- Jostle at Jostle = 1: sideways sway (studs) and yaw wobble (degrees).
 	WobbleSide = 0.35,
 	WobbleYaw = 5,
-	-- Per fence state: Press = average 0..1 of the press distance, Surge = how far it swings around that, Speed =
-	-- motion rate, Hop = hop height (studs), Jostle = sway/wobble amount.
+	-- Per fence state: Press = average 0..1 of the press distance, Surge = how far it swings around that, Lunge = extra
+	-- press when the fence's jolt wave (ThreatConfig) passes the dino, Speed = motion rate, Hop = hop height (studs),
+	-- Jostle = sway/wobble amount.
 	Motion = table.freeze({
-		Calm = table.freeze({ Press = 0.15, Surge = 0.15, Speed = 1.2, Hop = 0.08, Jostle = 0.5 }),
-		Restless = table.freeze({ Press = 0.5, Surge = 0.35, Speed = 2.5, Hop = 0.3, Jostle = 1 }),
-		Breaking = table.freeze({ Press = 0.8, Surge = 0.2, Speed = 4.5, Hop = 0.6, Jostle = 1.5 }),
-		Broken = table.freeze({ Press = 1, Surge = 0, Speed = 4, Hop = 0.3, Jostle = 1 }),
+		Calm = table.freeze({ Press = 0.15, Surge = 0.1, Lunge = 0, Speed = 1.2, Hop = 0.08, Jostle = 0.5 }),
+		Restless = table.freeze({ Press = 0.35, Surge = 0.15, Lunge = 0.45, Speed = 2.5, Hop = 0.3, Jostle = 1 }),
+		Breaking = table.freeze({ Press = 0.45, Surge = 0.1, Lunge = 0.55, Speed = 4.5, Hop = 0.6, Jostle = 1.5 }),
+		Broken = table.freeze({ Press = 1, Surge = 0, Lunge = 0, Speed = 4, Hop = 0.3, Jostle = 1 }),
 	}),
+	-- Back rows lunge this fraction of the front row's lunge (they push behind it).
+	BackRowLunge = 0.5,
 	-- Break: dinos in front of a table bob while eating.
 	EatBob = 0.5,
 }

@@ -25,20 +25,23 @@ type Fence = {
 	-- The fence's ground line (plot axes): every part leans about its X axis.
 	Line: CFrame,
 	Parts: { BasePart },
-	-- Each part's home relative to Line.
+	-- Each part's home relative to Line, and its bulge weight (1 mid-run, 0 at the run's ends).
 	Rest: { CFrame },
+	Bulge: { number },
 	CFrames: { CFrame },
 	Highlight: Highlight,
-	-- Lean in degrees, sprung toward the camp's hunger.
+	-- Lean (degrees) and bulge (studs), sprung toward the state's targets.
 	Lean: NumberValue,
+	Push: NumberValue,
 	State: string?,
 	Animate: boolean,
 	Trove: Trove.Trove,
 }
 
--- Fence state on every nearby camp, client-only (the fence is server-owned; only this client's copy moves): it leans
--- toward the camp as hunger rises, waves and blinks its state colour harder while Breaking, is gone while Broken and
--- flashes green when fed back to Calm. Your own camp also shakes the camera.
+-- Fence state on every nearby camp, client-only (the fence is server-owned; only this client's copy moves): Restless
+-- and Breaking tilt it toward the camp and bulge the middle of each run in, jolts run along it (the dinos lunge with
+-- them), Breaking jitters it sideways and blinks its colour harder, it's gone while Broken, and it springs back past
+-- upright with a green flash when fed back to Calm. Your own camp also shakes the camera.
 local FenceController = {
 	-- Juice hooks (sounds/VFX in M9), for your own camp only. (state): Calm, Restless, Breaking or Broken.
 	StateChanged = Signal.new() :: Signal.Signal<string>,
@@ -60,6 +63,51 @@ local function setHidden(fence: Model, hidden: boolean)
 			part.LocalTransparencyModifier = if hidden then 1 else 0
 		end
 	end
+end
+
+-- 0..1: how hard the jolt wave hits the fence at plot-local `x` right now. Shared with CrowdController, so the dinos
+-- lunge exactly when the section in front of them jolts.
+function FenceController.GetJolt(state: string, x: number, now: number): number
+	local speed = ThreatConfig.JoltSpeed[state]
+	if not speed or speed == 0 then
+		return 0
+	end
+	local wave = math.sin(x * 2 * math.pi / ThreatConfig.JoltWaveLength - now * speed)
+	return math.max(0, wave) ^ ThreatConfig.JoltSharpness
+end
+
+-- 0..1 per part: a sine hump over each fence run; a gap wider than `gap` studs between parts starts a new run.
+local function bulgeWeights(rest: { CFrame }, halfWidths: { number }, gap: number): { number }
+	local order = {}
+	for index in rest do
+		table.insert(order, index)
+	end
+	table.sort(order, function(a, b)
+		return rest[a].X < rest[b].X
+	end)
+	local weights = {}
+	local start = 1
+	local reach = -math.huge
+	for position = 1, #order + 1 do
+		local index = order[position]
+		if not index or rest[index].X - halfWidths[index] > reach + gap then
+			if position > start then
+				local first, last = order[start], order[position - 1]
+				local a = rest[first].X - halfWidths[first]
+				local b = rest[last].X + halfWidths[last]
+				for i = start, position - 1 do
+					local x = rest[order[i]].X
+					weights[order[i]] = if b > a then math.sin(math.pi * math.clamp((x - a) / (b - a), 0, 1)) else 0
+				end
+			end
+			start = position
+			reach = -math.huge
+		end
+		if index then
+			reach = math.max(reach, rest[index].X + halfWidths[index])
+		end
+	end
+	return weights
 end
 
 function FenceController:OnInit() end
@@ -142,10 +190,13 @@ function FenceController:_Watch(plot: Model): Fence?
 		return nil
 	end
 	local line = plotFrame * CFrame.new(0, bottom, lineZ / #parts)
-	local rest, homes = {}, {}
+	local rest, homes, halfWidths = {}, {}, {}
 	for index, part in parts do
 		homes[index] = part.CFrame
-		rest[index] = line:ToObjectSpace(part.CFrame)
+		local cframe = line:ToObjectSpace(part.CFrame)
+		rest[index] = cframe
+		local size = part.Size
+		halfWidths[index] = (math.abs(cframe.RightVector.X) * size.X + math.abs(cframe.UpVector.X) * size.Y + math.abs(cframe.LookVector.X) * size.Z) / 2
 	end
 
 	local highlight = trove:Add(Instance.new("Highlight"))
@@ -156,15 +207,18 @@ function FenceController:_Watch(plot: Model): Fence?
 	highlight.Parent = model
 
 	local lean = trove:Add(Instance.new("NumberValue"))
+	local push = trove:Add(Instance.new("NumberValue"))
 	local fence: Fence = {
 		Plot = plot,
 		Model = model,
 		Line = line,
 		Parts = parts,
 		Rest = rest,
+		Bulge = bulgeWeights(rest, halfWidths, ThreatConfig.FenceRunGap),
 		CFrames = table.clone(homes),
 		Highlight = highlight,
 		Lean = lean,
+		Push = push,
 		State = nil,
 		Animate = false,
 		Trove = trove,
@@ -172,44 +226,43 @@ function FenceController:_Watch(plot: Model): Fence?
 	self._fences[plot] = fence
 	trove:Add(function()
 		Spr.stop(lean)
+		Spr.stop(push)
 		if model.Parent then
 			Workspace:BulkMoveTo(parts, homes, Enum.BulkMoveMode.FireCFrameChanged)
 			setHidden(model, false)
 		end
 	end)
 
-	local function applyHunger()
-		local hunger = (plot:GetAttribute(ThreatConfig.HungerAttribute) :: number?) or 0
-		local target = ThreatConfig.FenceLean * math.clamp(hunger / ThreatConfig.MaxHunger, 0, 1)
-		Spr.target(lean, ThreatConfig.LeanDamping, ThreatConfig.LeanFrequency, { Value = target })
-	end
 	local function applyState()
 		self:_Apply(fence, plot:GetAttribute(ThreatConfig.StateAttribute) :: string?)
 	end
-	trove:Connect(plot:GetAttributeChangedSignal(ThreatConfig.HungerAttribute), applyHunger)
 	trove:Connect(plot:GetAttributeChangedSignal(ThreatConfig.StateAttribute), applyState)
-	applyHunger()
 	applyState()
 	return fence
 end
 
--- Leans every part about the ground line, toward the camp (+Z), with a wave running along the fence.
+-- Every part: shifted sideways (Breaking), pushed toward the camp (+Z) by the bulge, then tilted about the ground line.
 function FenceController:_Animate(fence: Fence, now: number)
 	local state = fence.State or "Calm"
-	local wave = ThreatConfig.LeanWave[state] or 0
-	local speed = ThreatConfig.LeanWaveSpeed[state] or 0
-	local k = 2 * math.pi / ThreatConfig.LeanWaveLength
+	local c = ThreatConfig
 	local lean = fence.Lean.Value
+	local push = fence.Push.Value
+	local joltLean = c.JoltLean[state] or 0
+	local joltBulge = c.JoltBulge[state] or 0
+	local rate = c.FenceShakeRate * 2 * math.pi
+	local shake = if state == "Breaking" then c.FenceShake * (math.sin(now * rate) * 0.6 + math.sin(now * rate * 1.7) * 0.4) else 0
 	for index, rest in fence.Rest do
-		local angle = math.rad(lean * (1 + wave * math.sin(rest.X * k - now * speed)) / (1 + wave))
-		fence.CFrames[index] = fence.Line * CFrame.Angles(angle, 0, 0) * rest
+		local jolt = FenceController.GetJolt(state, rest.X, now)
+		local angle = math.rad(lean + joltLean * jolt)
+		local inward = fence.Bulge[index] * (push + joltBulge * jolt)
+		fence.CFrames[index] = fence.Line * CFrame.new(shake, 0, inward) * CFrame.Angles(angle, 0, 0) * rest
 	end
 	Workspace:BulkMoveTo(fence.Parts, fence.CFrames, Enum.BulkMoveMode.FireCFrameChanged)
 
-	local blink = ThreatConfig.Blink[state]
+	local blink = c.Blink[state]
 	if blink then
-		local tint = ThreatConfig.FenceTint[state]
-		fence.Highlight.FillTransparency = tint + blink * (0.5 + 0.5 * math.sin(now * ThreatConfig.BlinkRate[state] * 2 * math.pi))
+		local tint = c.FenceTint[state]
+		fence.Highlight.FillTransparency = tint + blink * (0.5 + 0.5 * math.sin(now * c.BlinkRate[state] * 2 * math.pi))
 	end
 end
 
@@ -218,6 +271,9 @@ function FenceController:_Apply(fence: Fence, state: string?)
 	fence.State = state
 	local model = fence.Model
 	setHidden(model, state == "Broken")
+	local target = state or "Calm"
+	Spr.target(fence.Lean, ThreatConfig.LeanDamping, ThreatConfig.LeanFrequency, { Value = ThreatConfig.FenceLean[target] or 0 })
+	Spr.target(fence.Push, ThreatConfig.LeanDamping, ThreatConfig.LeanFrequency, { Value = ThreatConfig.FenceBulge[target] or 0 })
 
 	local highlight = fence.Highlight
 	if not state then
@@ -227,7 +283,7 @@ function FenceController:_Apply(fence: Fence, state: string?)
 	highlight.FillColor = ThreatConfig.FenceColors[state]
 	local tint = ThreatConfig.FenceTint[state]
 	if state == "Calm" and (previous == "Restless" or previous == "Breaking") then
-		-- Fed back to calm: the reward moment (GDD §5.4). Flash green while the lean springs back.
+		-- Fed back to calm: the reward moment (GDD §5.4). Flash green while the fence springs back past upright.
 		highlight.FillTransparency = ThreatConfig.CalmFlash
 		TweenService:Create(highlight, TweenInfo.new(ThreatConfig.CalmFlashTime), { FillTransparency = tint }):Play()
 	else

@@ -19,6 +19,7 @@ local ThreatConfig = require(Shared.Configs.ThreatConfig)
 local ZoneConfig = require(Shared.Configs.ZoneConfig)
 
 local DataController = require(script.Parent.DataController)
+local FenceController = require(script.Parent.FenceController)
 
 local player = Players.LocalPlayer
 local Dinosaurs = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Dinosaurs")
@@ -28,6 +29,9 @@ type Dino = {
 	-- Standing spot behind the fence, facing the camp; pressing moves it forward by up to Press studs.
 	Home: CFrame,
 	Press: number,
+	-- Plot-local x along the fence (for the shared jolt wave) and whether it's in the front row.
+	X: number,
+	Front: boolean,
 	-- The part's offset from the dino's pose (template pivot and scale baked in).
 	Offset: CFrame,
 	Phase: number,
@@ -69,7 +73,7 @@ end
 local function collectWalls(plotFrame: CFrame, models: { Instance }): { { number } }
 	local walls = {}
 	for _, model in models do
-		for _, part in model:GetDescendants() do
+		for _, part in if model:IsA("BasePart") then { model } else model:GetDescendants() do
 			if not part:IsA("BasePart") then
 				continue
 			end
@@ -184,9 +188,11 @@ end
 
 function CrowdController:_Build(plot: Model): Crowd?
 	local greybox = plot:FindFirstChild("Greybox")
-	local fence = greybox and greybox:FindFirstChild("DinoFence")
 	local area = greybox and greybox:FindFirstChild("CrowdArea")
-	if not fence or not fence:IsA("Model") or not area or not area:IsA("BasePart") then
+	local barrier = plot:FindFirstChild("Barrier")
+	-- The static wall on the fence line, not the fence itself: the fence leans and bulges in on this client.
+	local fenceWall = barrier and barrier:FindFirstChild("FenceWall")
+	if not area or not area:IsA("BasePart") or not fenceWall or not fenceWall:IsA("BasePart") then
 		return nil
 	end
 	-- shortcut: every camp shows your own level's dino; fine while everyone is on level 1, revisit in M5.
@@ -205,9 +211,12 @@ function CrowdController:_Build(plot: Model): Crowd?
 			table.insert(tables, tableModel or pad)
 		end
 	end
-	local fenceWalls = collectWalls(plotFrame, { fence })
+	local fenceWalls = collectWalls(plotFrame, { fenceWall })
 	local tableWalls = collectWalls(plotFrame, tables)
-	local fenceLine = frontLimit(fenceWalls, 0, math.huge) or 0
+	local fenceLine = frontLimit(fenceWalls, 0, math.huge)
+	if not fenceLine then
+		return nil
+	end
 
 	local trove = Trove.new()
 	local crowd: Crowd = {
@@ -252,12 +261,13 @@ function CrowdController:_Build(plot: Model): Crowd?
 		local stagger = if row % 2 == 1 then pitchX / 2 else 0
 		local x = areaLocal.X + (column - (perRow - 1) / 2) * pitchX + stagger + (math.random() * 2 - 1) * pitchX * c.SideJitter
 		x = math.clamp(x, areaLocal.X - width / 2 + halfWidth, areaLocal.X + width / 2 - halfWidth)
-		-- Clearance so the turned and swaying body's corner still stays behind its wall at full press.
-		local reach = halfWidth + c.WobbleSide * maxJostle
+		-- Clearance so the turned and swaying body's corner still stays behind its wall at full press; turning also
+		-- swings the nose sideways, which matters beside a table that sticks out past the fence.
+		local reach = halfWidth + c.WobbleSide * maxJostle + halfLength * math.sin(maxYaw)
 		local clear = c.ClearOfFence + halfWidth * math.sin(maxYaw)
 		-- The nearest wall in front: the fence, or a table where one sticks out past it.
 		local tableWall = frontLimit(tableWalls, x, reach)
-		local wall = math.min(frontLimit(fenceWalls, x, reach) or fenceLine, tableWall or math.huge)
+		local wall = math.min(fenceLine, tableWall or math.huge)
 		local z = wall - clear - c.Press - halfLength - pitchZ * row
 		if row > 0 then
 			z -= math.random() * c.RowJitter
@@ -275,6 +285,8 @@ function CrowdController:_Build(plot: Model): Crowd?
 			Part = part,
 			Home = home,
 			Press = c.Press,
+			X = x,
+			Front = row == 0,
 			Offset = CFrame.new(offset.Position * scale) * offset.Rotation,
 			Phase = math.random() * 100,
 			Eats = row == 0 and tableWall ~= nil,
@@ -290,8 +302,10 @@ function CrowdController:_Animate(crowd: Crowd, now: number)
 	local c = CustomerConfig
 	for index, dino in crowd.Dinos do
 		local t = now * motion.Speed + dino.Phase
+		-- Lunges ride the fence's jolt wave, so a dino hits the fence as the section in front of it jolts.
+		local lunge = FenceController.GetJolt(state, dino.X, now) * motion.Lunge * (if dino.Front then 1 else c.BackRowLunge)
 		-- 0..1 of the press distance; the front row touches its wall at 1, never past it.
-		local press = math.clamp(motion.Press + noise(t * 0.5) * motion.Surge, 0, 1)
+		local press = math.clamp(motion.Press + noise(t * 0.5) * motion.Surge + lunge, 0, 1)
 		local hop = if dino.Eats and state == "Broken"
 			then math.abs(math.sin(t * 2)) * c.EatBob
 			else math.abs(math.sin(t * 1.3)) * motion.Hop

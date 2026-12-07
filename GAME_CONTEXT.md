@@ -81,8 +81,10 @@ Key mechanics (details in the GDD §5):
   never the wallet; then hunger restarts at 30. Level 1 grace: no break until the first worker or 3 min into the
   session, whichever comes first (the meter holds at 100 meanwhile; "first session" isn't saved yet, so every
   session gets it). One stocked table out-feeds level 1's hunger, so breaks come from neglect.
-  **The fence is the only hunger indicator** (no HUD bar, user's call 2026-12-07): it leans into the camp as hunger
-  rises and blinks its state colour, harder while Breaking; a horde of dinos presses on it from outside.
+  **The fence is the only hunger indicator** (no HUD bar, user's call 2026-12-07): Restless = it's being pushed
+  (tilts 15° into the camp, runs bulge in ~0.8 studs), Breaking = it's about to give (30°, ~1.6 studs, sideways
+  jitter, faster blink); jolts run along it and the dinos behind lunge with them. Fed back to Calm it springs past
+  upright and settles, with a green flash.
 - **Unlock pads:** revealed 1–2 at a time in a fixed order, geometric prices ×2.2–×2.8 per pad `[TUNE]`.
 - **Workers** on pre-baked waypoint paths (no PathfindingService), max 3 per level `[TUNE]`. **Conveyor** pad.
 - **Levels** are separate camp layouts cloned from `ServerStorage.CampLevels.<n>` onto the plot; one-way.
@@ -123,7 +125,7 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
   pad, low back wall). `PrimaryPart` = `Base` (pivot = plot centre, ground level).
 - **Starting camp (what's in the plot):** chicken pen + `CoopPad` (back-left), `Grill` with `GrillInput` (12.2, 24)
   and `GrillOutput` table in front of the fire (19.7, 16.2), one table `FeedingTable2` (middle, in the fence line,
-  scaled 0.8 = 9.6 × 7.4 studs, user's call 2026-12-07), `CashPile` strip (53.9 wide, z −14) which is also where
+  scaled 0.8, top 9.6 × 4.8 studs, user's call 2026-12-07), `CashPile` strip (53.9 wide, z −14) which is also where
   food is delivered (no separate drop-off spot, user's call 2026-12-07), `WorkerTent` (recruitment tent, always
   there, user's call) at (30.9, −12.3), fence, walls, decor. Everything SmoothPlastic, no textures; Neon only on pad
   rims and the fire. The static meat props on the output and feeding tables were removed: the tables now show
@@ -240,8 +242,8 @@ into the project file.
 | 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
 | 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
 | 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill done (M2): input → 0.4 s/item → output (was 1.5, "really slow", user), catches up after hitches; skewer visual; Spr table pop + sparkle burst on cook |
-| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 2 s and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence/table but never past it (measured ≥ 0.48 studs clear through a full cycle); camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet |
-| 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence leans toward the camp with hunger (Spr, springs back when fed), a wave runs along it and its tint blinks per state (strongest while Breaking), hidden while Broken, green flash back to Calm, camera stomps/break shake. HUD hunger bar removed (2026-12-07). No alarm sound (M9) |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 2 s and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence line (`Barrier.FenceWall`, static) or the table but never past it (measured ≥ 0.49 studs clear in every state, 2026-12-07), and lunges with the fence's jolt wave; camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet |
+| 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence gives per state (`ThreatConfig.FenceLean` 0/15/30°, `FenceBulge` 0/0.8/1.6 studs mid-run, Spr-sprung), jolt pulses run along it (shared `FenceController.GetJolt`, the dinos lunge with them), sideways jitter and a faster blink while Breaking; post tops move 1.6–4.4 studs at Breaking (median 3.0). Hidden while Broken; fed back to Calm it overshoots ~5.5° past upright and settles, with a green flash. Camera stomps/break shake. HUD hunger bar removed (2026-12-07). No alarm sound (M9) |
 | 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect (the same strip delivers food, 2026-12-07); pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
 | 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | not started |
 | 15 | Multiplier calc | `CashManager:GetCashMultiplier` | — | `EconomyConfig` | built (M2): no terms yet, always 1, cap 10 |
@@ -310,6 +312,14 @@ items took 100 → 65 and put $30 on the pile; at grace end the fence broke, the
 (the wave formula halves the 14° max on average), the fence is ~2.5 studs tall so the top moves ~0.2 studs, and it
 leans toward the camp = toward the camera, which looks mostly along it, so the lean is foreshortened. On screen the
 fence only changes colour. The horde reads well.
+**Fixed 2026-12-07:** per-state lean (Restless 15°, Breaking 30°) instead of hunger × 14° (no more halving), plus a
+bulge of 0.8/1.6 studs into the camp in the middle of each fence run (0 at the corners and the table), jolt pulses
+along the fence (+6/+12° and +0.3/+0.6 studs where one passes) that the dinos lunge with, and ±0.2-stud sideways
+jitter while Breaking. Measured at Breaking: post tops move 1.6 studs at the least-moved post, 3.0 median, 4.4 max
+(target ≥ 1.5); Restless 1.0 / 1.8 / 2.6. Fed back to Calm, the posts swing ~5.5° past upright 0.3 s later and
+settle. Dinos measured ≥ 0.49 studs outside the fence/table in every state. Also fixed: the horde is placed from
+the static `Barrier.FenceWall`, not the moving fence, and pads its table check for the nose swinging sideways when
+a dino turns (a corner had overlapped the table side by 0.68 studs).
 
 **Open for later:** order bubbles over tables (GDD §5.4), more audio (M9; the Breaking roar is in), the "Feast Bomb" offer
 (M8), bigger dinos per level (M5).
@@ -367,6 +377,12 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: Fence bend made readable (guide playtest): per-state lean and bulge, jolt wave shared with the dino
+  lunges, sideways jitter at Breaking, spring-back overshoot (`ThreatConfig` fence block replaced, `CustomerConfig`
+  `Press` 2 + per-state `Lunge` + `BackRowLunge`). `CrowdController` places dinos from `Barrier.FenceWall` and pads
+  for the turning nose. Verified solo with screenshots at Calm/Restless/Breaking and a freeze frame of the spring-back.
+  Place v69.
 
 - 2026-12-07: First sound pass: `SoundConfig` filled (1 BGM + 7 SFX, free Creator Store ids, all load in Studio),
   `MusicController` plays them on the juice signals, puts them in `SoundService.Music` / `.SFX` SoundGroups and

@@ -183,9 +183,11 @@ function ThreatManager:_Validate()
 	if c.PileLoss < 0 or c.PileLoss > 1 then
 		warn("ThreatManager: ThreatConfig.PileLoss must be between 0 and 1")
 	end
-	for state, wave in c.LeanWave do
-		if wave < 0 or wave > 1 then
-			warn(`ThreatManager: ThreatConfig.LeanWave.{state} must be 0..1, or the fence leans out into the dinos`)
+	for _, name in { "FenceLean", "FenceBulge", "JoltLean", "JoltBulge", "JoltSpeed" } do
+		for state, value in (c :: any)[name] do
+			if value < 0 then
+				warn(`ThreatManager: ThreatConfig.{name}.{state} must not be negative, or the fence moves out into the dinos`)
+			end
 		end
 	end
 	for level, data in LevelConfig.Levels do
