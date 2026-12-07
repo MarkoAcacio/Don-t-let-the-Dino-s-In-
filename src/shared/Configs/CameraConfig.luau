@@ -11,7 +11,7 @@ local CameraConfig = {
 	-- 0 = straight from the front; a negative value mirrors it to the other side.
 	YawOffset = -30,
 	-- Distance from the character, in studs.
-	DefaultZoom = 25,
+	DefaultZoom = 35,
 	MinZoom = 15,
 	MaxZoom = 45,
 	-- Studs per mouse-wheel notch.

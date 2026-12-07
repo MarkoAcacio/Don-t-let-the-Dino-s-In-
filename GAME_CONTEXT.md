@@ -99,7 +99,7 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
 - **Camera (built, `CameraController` + `CameraConfig`):** fixed-angle follow camera, Scriptable, FOV 50, pitch 45°,
   turned 30° off-axis (`YawOffset` −30) for a diagonal view. It looks **from the camp's back toward the dino fence**
   (flipped 2026-12-13 after the playtest: from the front, stego-sized dinos covered the tables and the bottom third of
-  the screen). It turns with the owner's plot. Zoom by wheel / pinch: `DefaultZoom` 25, `MinZoom` 15, `MaxZoom` 45
+  the screen). It turns with the owner's plot. Zoom by wheel / pinch: `DefaultZoom` 35, `MinZoom` 15, `MaxZoom` 45
   `[TUNE]` (user's numbers). On 16:9, zoom 45 shows ~37 studs either side; the neighbour's edge is 63.6 studs from
   your plot centre, so max zoom doesn't reach it (needs MaxZoom ~80 or a smaller gap).
 - **Back of the camp is low:** back wall logs are 2.6 studs tall and the back palms moved to the front corners, so
@@ -222,6 +222,7 @@ into the project file.
 | 2026-12-07 | Middle table (`FeedingTable2`) made larger; the fence gaps for the left/right tables filled with matching fence. | **user's call** |
 | 2026-12-07 | HUD hunger bar removed: the fence's lean and glow are the only hunger indicator. Cash label moved to the bottom-left. | **user's call** |
 | 2026-12-07 | Stump: in the starting camp, the player chops chicken into raw meat by hand (not only via `HireButcher`). Not built yet (M4). | **user's call** |
+| 2026-12-07 | The stump is present in every camp by default (not an unlock). Default flow: chicken → process at the stump → cook → deliver. `HireButcher` only automates the stump. | **user's call** |
 | 2026-12-07 | `UpgradePad3` hires a worker (max 3 per level); the first worker ends the level-1 grace. | **user's call** |
 | 2026-12-07 | On leave, bought upgrades and unlocked machines are kept (saved); food left on tables is abandoned. | **user's call** |
 | 2026-12-07 | BGM is instrumental only (no human voice); "Relaxed Scene" is in the playlist. Sounds live as Sound instances in `SoundService.Music` / `.SFX`. | **user's call** |
@@ -315,6 +316,10 @@ items took 100 → 65 and put $30 on the pile; at grace end the fence broke, the
 (the wave formula halves the 14° max on average), the fence is ~2.5 studs tall so the top moves ~0.2 studs, and it
 leans toward the camp = toward the camera, which looks mostly along it, so the lean is foreshortened. On screen the
 fence only changes colour. The horde reads well.
+**Guide re-test after the fix (2026-12-07):** at Breaking, fence tops sit up to 4.0 studs into the camp (avg 2.2,
+was ~0.2) and move ~1 stud while jolting; Restless already shows a visible bow in each run. Reads on screen now.
+Economy note: with `EatInterval` 0.45 a table clears 8 items in 3.6 s, so the table is no longer the bottleneck;
+carrying (capacity, walk speed) is. First purchases should target the carry loop, not table speed.
 **Fixed 2026-12-07:** per-state lean (Restless 15°, Breaking 30°) instead of hunger × 14° (no more halving), plus a
 bulge of 0.8/1.6 studs into the camp in the middle of each fence run (0 at the corners and the table), jolt pulses
 along the fence (+6/+12° and +0.3/+0.6 studs where one passes) that the dinos lunge with, and ±0.2-stud sideways
@@ -325,7 +330,31 @@ the static `Barrier.FenceWall`, not the moving fence, and pads its table check f
 a dino turns (a corner had overlapped the table side by 0.68 studs).
 
 **Open for later:** order bubbles over tables (GDD §5.4), more audio (M9; the Breaking roar is in), the "Feast Bomb" offer
-(M8), bigger dinos per level (M5).
+(M8), bigger dinos per level (M5). **Break rampage (M9, user's call 2026-12-07):** during a break the dinos run
+through the camp and visibly grab bills off the pile. The loss itself doesn't change: tables + 30% of the pile, never the
+wallet. Optional: dinos that run through the player knock the carry stack off (session state only).
+
+### M4 scope (approved 2026-12-07, user's call)
+
+**Done when (GDD):** level 1 can be fully bought out, and the butcher, conveyor and workers run the camp on their own
+(pillar 3: "your camp runs itself").
+
+| Piece | What it is |
+| --- | --- |
+| #14 Unlock pads (`UnlockManager`, `UnlockController`, `UnlockConfig`) | Fixed order per level, 1–2 pads visible at a time; stand on a pad to drain the wallet into it, partial payments persist in `LevelState.PadProgress`; bought = `LevelState.Unlocks[id]`; clone the template from `ServerStorage.PlotUnlocks` (plot-local). A pad spot can host several upgrades one after another. Refresh on PlotClaimed + PlayerLoaded + already-present players. Spend → give → refund |
+| Stump, by hand | **Present in every starting camp by default** (user's call 2026-12-07): move it out of `ServerStorage.PlotUnlocks` into each plot. Chickens in, raw meat out (reuse `MachineManager` like the grill); `MachineConfig.Grill.Input` → `RawMeat`. Default flow: chicken → process at the stump → cook → deliver |
+| #19 Stat upgrades | Stack capacity, boots (walk speed), grill speed: derived from `LevelState.Unlocks`, no new data keys |
+| Butcher (`HireButcher`) | Adds the butcher to the existing stump so it works on its own (no player needed); doesn't add the stump |
+| #18 Conveyor | Moves raw meat stump → grill input; belt items are client visuals |
+| #17 Workers (max 3) | Carry cooked food grill output → cash strip on a waypoint loop; server simulates counts and timing, client renders the walker; the first worker ends the level-1 grace |
+| NEXT pad | Appears last; what it does is M5 |
+
+**Level-1 order (draft):** capacity +4 → boots → worker 1 → butcher → conveyor → grill speed → worker 2 →
+capacity +4 → worker 3 → NEXT. The table is no longer the bottleneck (EatInterval 0.45), so carrying comes first.
+**Prices:** geometric, tuned with a simple income simulation to hit the GDD pace: first pad ≤ 90 s, first worker
+~5 min, level 1 bought out in 15–20 min.
+
+**Out:** the guide arrow to the cheapest pad (M7, one guide system), the NEXT transition (M5), worker art/animation polish (M9).
 
 ### M2 scope (lean, for the ~Dec 27 target)
 
@@ -381,6 +410,11 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: M4 scope approved (user's call); starting with #14 unlock pads. Camera `DefaultZoom` 25 -> 35.
+- 2026-12-07: Stump is in the starting camp by default; default flow chicken → stump → grill → deliver (user's
+  call). `HireButcher` only automates it.
+- 2026-12-07: Break rampage + bill grab moved to M9 (wallet stays safe). M4 scope proposed (see Milestones).
 
 - 2026-12-07: BGM volume 0.3 → 0.55 on both tracks (user's call). Place v76.
 
