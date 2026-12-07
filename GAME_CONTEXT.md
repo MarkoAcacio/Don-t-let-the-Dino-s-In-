@@ -248,7 +248,7 @@ into the project file.
 | 3 | Plots | `PlotManager` | — | `PlotConfig` | built (2026-12-06); art-pass plots `Workspace.Plots/1..6` in Studio (place v23, 66×66), solo-tested; 6-player test pending |
 | 4 | Bridges | `shared/Bridges.luau` | | | built (empty) |
 | 5 | Loading screen | — | `first/LoadingScreen` | | built (2026-12-06), not playtested |
-| 6 | Debug commands | `CmdrManager` | `CmdrController` | `CmdrConfig` | built (`givecash`, `wipedata`), not playtested |
+| 6 | Debug commands | `CmdrManager` | `CmdrController` | `CmdrConfig` | built: `givecash`, `wipedata`, `unlock <player> <id|all>`, `givesessioncash <player> <amount>` (pile); all used in Studio tests 2026-12-07 |
 | 7 | Zone/Pad framework | `ZoneManager` | (in `CarryController`) | `ZoneConfig` | done (M2): tagged pads indexed by plot and type, one 10 Hz server tick, owner check (verified: another plot's pads refuse pickup and deposit), `Count` attribute; shared rules in `shared/Pads.luau` |
 | 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
 | 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
