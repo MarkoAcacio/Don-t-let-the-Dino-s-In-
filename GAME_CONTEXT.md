@@ -378,6 +378,15 @@ reads pads in the payer's own plot, `ZoneManager:GetCurrentPad` + `PlotManager:I
 **Out:** the guide arrow to the cheapest pad (M7, one guide system), the NEXT transition (M5: the NEXT pad takes
 1800 and does nothing yet), worker visuals (separate task), pad icons (only a text label for now).
 
+**Guide playtest (2026-12-07, bought-out save, checked against the vault Playbook + Game Balancing):** the camp earns
+$11/s with nobody playing (confirmed cap). Table stock 398 → 403 in 10 s: workers out-deliver the table, so the table
+never empties, **hunger sits at 0 (Calm) for the rest of the level**: the siege (pillar 2) ends once workers are
+bought. Workers are invisible, so "your camp runs itself" (pillar 3) has no on-screen payoff; only the belt moves.
+The cash pile shows 8 bills at $3,965, so a big pile looks like a small one (pillar 4; M8's "Double this pile" needs a
+visibly big pile). After the buy-out nothing is left to do (NEXT does nothing until M5). Recommendations in the guide
+chat: raise the table cap with an upgrade (the side tables), cap table stock so workers wait, worker visuals before
+M5, first pad ≤ 90 s, pile on a log scale.
+
 ### M2 scope (lean, for the ~Dec 27 target)
 
 **Done when:** one player runs coop → grill → table → cash pile → wallet on their own plot, Cash and
