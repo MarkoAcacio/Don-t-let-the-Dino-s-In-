@@ -6,7 +6,7 @@ local ThreatConfig = {
 	-- Fence states by hunger: Calm below RestlessAt, Restless below BreakingAt, Breaking above; Broken during a break.
 	RestlessAt = 40,
 	BreakingAt = 75,
-	-- [TUNE] Hunger removed per serving (a table eating one item). One stocked table (1 per 2 s) out-feeds level 1.
+	-- [TUNE] Hunger removed per serving (a table eating one item). One delivered stack (8 × 8 = 64) clears most of the meter.
 	ServingRelief = 8,
 
 	-- Soft fail (user's call, open question #2): for BreakDuration seconds the dinos are in, every feeding table's

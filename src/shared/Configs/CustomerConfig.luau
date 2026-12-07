@@ -1,8 +1,9 @@
 --!strict
 
 local CustomerConfig = {
-	-- [TUNE] Seconds for a feeding table to eat one item.
-	EatInterval = 2,
+	-- [TUNE] Seconds for a feeding table to eat one item. 0.45 = a full stack of 8 gone in ~3.6 s (user's call: eating
+	-- feels instant, like pickup and delivery).
+	EatInterval = 0.45,
 
 	-- Dino horde (client visuals only; the server keeps no dinos). LevelConfig CrowdSize dinos fill rows across the
 	-- camp's CrowdArea, front row first, each row a step further back from the fence.
