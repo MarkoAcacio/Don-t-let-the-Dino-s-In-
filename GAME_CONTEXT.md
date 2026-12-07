@@ -412,6 +412,22 @@ visibly big pile). After the buy-out nothing is left to do (NEXT does nothing un
 chat: raise the table cap with an upgrade (the side tables), cap table stock so workers wait, worker visuals before
 M5, first pad ≤ 90 s, pile on a log scale.
 
+**Guide re-test after the fixes (2026-12-07, Cmdr-driven):** bought-out camp with nobody playing earns $14.8/s
+(workers only; the bot's ~27 includes the player carrying); worker walkers visible; hunger stays 0 (open [DECIDE]
+above). Issues: (1) `FeedingTable3` (right) stayed at 0 stock for 20 s while tables 1 and 2 went 4 → 7, with the
+grill output full (16) and all workers mostly in `Back` with 0 carried: check that workers/strip deliveries reach
+the right table. (2) `wipedata` leaves the session cash pile ($1000 here), so a "fresh" test starts with free cash.
+(3) `CameraController` warns "Infinite yield possible on Workspace.Plots.1:WaitForChild("Base")" on join (streaming).
+(4) From the camp centre at the default zoom, neither first pad (side walls, x ±33) is on screen; the M7 arrow
+should cover it.
+**Fixed 2026-12-07:** (1) table choice was right (least-stocked, verified per unload); the three workers loaded in the
+same tick, so the grill output split 8/8/1, all tables were empty at unload and ties went FT2 → FT1 → FT3, leaving
+FT3 the 1-item scrap every cycle. Workers now wait up to `WorkerConfig.FullLoadWait` 3 s for a full load, which also
+staggers them. Measured over 20 s, bought-out camp: every load 8, each table fed +24 and ate it (was FT3 +4 in 15 s).
+(2) `wipedata` clears the cash pile, all pad counts and respawns the character (carry budget); verified pile $1760
+and stocks → empty. (3) `CameraController` reads the facing from the plot pivot (= `Base`, checked on all 6 plots),
+no `WaitForChild`; no infinite-yield warning on join.
+
 ### M2 scope (lean, for the ~Dec 27 target)
 
 **Done when:** one player runs coop → grill → table → cash pile → wallet on their own plot, Cash and
@@ -466,6 +482,11 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: M4 re-test fixes: workers wait up to 3 s for a full load (`WorkerConfig.FullLoadWait`), so they no
+  longer move in lockstep and starve `FeedingTable3`; `wipedata` clears the camp's session state
+  (`CashManager:ClearPile`, `ZoneManager:ClearCounts`, respawn); camera facing from the plot pivot (no
+  `WaitForChild("Base")`).
 
 - 2026-12-07: M4 playtest fixes. Side tables are upgrades again (user's call): `FeedingTable1/3` in the level-1 list,
   their fence gaps open on purchase (`OpenedBy` logs), horde and fence rebuild. Table stock cap (`TableStockFactor` 2),

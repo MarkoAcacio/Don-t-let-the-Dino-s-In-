@@ -83,12 +83,11 @@ function CameraController:_UpdateForward()
 	task.spawn(function()
 		local plots = Workspace:WaitForChild(PlotConfig.PlotsFolderName)
 		local plot = plots:WaitForChild(tostring(plotId))
-		-- Streaming: the plot Model exists before its parts do, so read the facing from its PrimaryPart.
-		local base = (plot :: Model).PrimaryPart or plot:WaitForChild("Base")
-		if token ~= self._plotToken or not base:IsA("BasePart") then
+		-- Streaming: the plot Model arrives before its parts, but its pivot (= Base) is a Model property.
+		if token ~= self._plotToken or not plot:IsA("Model") then
 			return
 		end
-		local front = base.CFrame.LookVector
+		local front = plot:GetPivot().LookVector
 		self._forward = Vector3.new(front.X, 0, front.Z).Unit
 	end)
 end

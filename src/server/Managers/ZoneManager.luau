@@ -45,9 +45,7 @@ function ZoneManager:OnStart()
 	self:_Validate()
 
 	PlotManager.PlotReleased:Connect(function(_player: Player, plot: Model)
-		for _, pad in self:GetPads(plot) do
-			pad:SetAttribute(ZoneConfig.CountAttribute, nil)
-		end
+		self:ClearCounts(plot)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		self._current[player] = nil
@@ -107,6 +105,13 @@ end
 
 function ZoneManager:AddCount(pad: BasePart, amount: number)
 	pad:SetAttribute(ZoneConfig.CountAttribute, Pads.GetCount(pad) + amount)
+end
+
+-- Empties every machine and table in the plot.
+function ZoneManager:ClearCounts(plot: Model)
+	for _, pad in self:GetPads(plot) do
+		pad:SetAttribute(ZoneConfig.CountAttribute, nil)
+	end
 end
 
 -- Removes up to `amount`; returns how many were taken.

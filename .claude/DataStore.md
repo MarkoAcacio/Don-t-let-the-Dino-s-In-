@@ -157,7 +157,7 @@ Console: F2. Allowed in Studio and for `CmdrConfig.AdminUserIds`; the server's `
 | Command | Change |
 | --- | --- |
 | `givecash <player> <amount>` | `DataManager:Increment(player, "Cash", amount)`. The player must be in this server. |
-| `wipedata <player>` | `DataManager:Wipe`. The player must be in this server. Systems that draw from data must refresh on `DataChanged`. |
+| `wipedata <player>` | `DataManager:Wipe`, then clears the session camp: cash pile (`CashManager:ClearPile`, not paid out), every pad `Count` (`ZoneManager:ClearCounts`) and respawns the character (resets the carry budget and client stack). The player must be in this server. Systems that draw from data must refresh on `DataChanged`. |
 | `unlock <player> <id\|all>` | Sets `LevelState.Unlocks[id] = true` (and clears its `PadProgress`) for one `UnlockConfig` entry of the player's level, or all of them, through `DataManager:Set`. Testing only; no cash is spent. |
 | `givesessioncash <player> <amount>` | `CashManager:AddToPile`: puts cash on the cash pile (session state, not saved until collected or on leave). |
 
@@ -171,6 +171,9 @@ template (asserted on server start).
 
 - 2026-12-07 — Cmdr `unlock` (writes `LevelState.Unlocks` / `PadProgress`) and `givesessioncash` (cash pile only).
   No template changes.
+
+- 2026-12-07 — `wipedata` also clears the session camp (pile, pad counts, carry budget via respawn), so a wiped
+  save starts fresh. No template changes.
 
 - 2026-12-07 — M4: `UnlockManager` writes `LevelState.Unlocks` / `PadProgress` (keyed by `UnlockConfig` entry id)
   and spends `Cash` on unlock pads. `LevelState.Workers` is no longer read (`ThreatManager` grace now counts bought

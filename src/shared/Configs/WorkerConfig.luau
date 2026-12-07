@@ -10,6 +10,9 @@ local WorkerConfig = {
 	Speed = 12,
 	LoadTime = 0.5,
 	UnloadTime = 0.5,
+	-- Seconds a worker waits at the output for a full load before leaving with less; keeps workers out of lockstep so
+	-- they don't all unload at once and leave the last table the scraps.
+	FullLoadWait = 3,
 	From = "Grill",
 	PathName = "WorkerPath",
 	-- Plot attributes per worker i: `Worker{i}Phase` (Load / Out / Unload / Back), `Worker{i}Since` (server time the

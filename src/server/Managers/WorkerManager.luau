@@ -133,7 +133,9 @@ function WorkerManager:_Step(plot: Model, index: number, worker: Worker, walkTim
 	-- Waits at the grill output while every table is full.
 	if worker.Phase == "Load" and elapsed >= WorkerConfig.LoadTime and select(2, findRoom()) > 0 then
 		local output = MachineManager:FindPad(plot, "MachineOutput", WorkerConfig.From)
-		local taken = if output then ZoneManager:TakeCount(output, WorkerConfig.Capacity) else 0
+		local ready = output ~= nil
+			and (Pads.GetCount(output) >= WorkerConfig.Capacity or elapsed >= WorkerConfig.FullLoadWait)
+		local taken = if output and ready then ZoneManager:TakeCount(output, WorkerConfig.Capacity) else 0
 		if taken > 0 then
 			enter("Out", taken)
 		end

@@ -86,6 +86,15 @@ function CashManager:TakeFromPile(player: Player, fraction: number): number
 	return lost
 end
 
+-- Drops the pile without paying it (data wipe).
+function CashManager:ClearPile(player: Player)
+	self._piles[player] = 0
+	local plot = PlotManager:GetPlot(player)
+	if plot then
+		self:_ShowPile(plot, nil)
+	end
+end
+
 function CashManager:_Collect(player: Player)
 	local amount = self._piles[player]
 	if not amount or amount <= 0 then
