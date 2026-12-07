@@ -23,8 +23,8 @@ local MachineController = require(script.Parent.MachineController)
 
 local player = Players.LocalPlayer
 
--- Background music (one looping track, crossfaded) and one-shot SFX, played locally.
--- Other controllers call it directly; the server asks through the PlaySound bridge (SoundManager).
+-- Background music (SoundConfig.Playlist, crossfaded) and one-shot SFX, played locally from clones of the
+-- Sound instances in SoundService.Music / SoundService.SFX. The server asks through the PlaySound bridge.
 local MusicController = {
 	_music = nil :: Sound?,
 	_musicName = nil :: string?,
@@ -33,62 +33,28 @@ local MusicController = {
 	_sfxGroup = nil :: SoundGroup?,
 }
 
-local function validateConfig()
-	for group, sounds in { Music = SoundConfig.Music, SFX = SoundConfig.SFX } do
-		for name, sound in sounds do
-			if typeof(sound.Id) ~= "string" or sound.Id == "" then
-				warn(`MusicController: SoundConfig.{group}.{name} has no Id`)
-			end
-			if typeof(sound.Volume) ~= "number" then
-				warn(`MusicController: SoundConfig.{group}.{name} has no Volume`)
-			end
-			if sound.Cooldown ~= nil and typeof(sound.Cooldown) ~= "number" then
-				warn(`MusicController: SoundConfig.{group}.{name} Cooldown must be a number`)
-			end
-		end
-	end
-	if not SoundConfig.Music[SoundConfig.DefaultMusic] then
-		warn(`MusicController: SoundConfig.DefaultMusic "{SoundConfig.DefaultMusic}" is not in SoundConfig.Music`)
-	end
+local function getTemplate(group: SoundGroup?, name: string): Sound?
+	local template = group and group:FindFirstChild(name)
+	return if template and template:IsA("Sound") then template else nil
 end
 
-local function getGroup(name: string): SoundGroup
-	local group = SoundService:FindFirstChild(name)
-	if group and group:IsA("SoundGroup") then
-		return group
-	end
-	local created = Instance.new("SoundGroup")
-	created.Name = name
-	created.Parent = SoundService
-	return created
-end
-
-local function makeSound(config: SoundConfig.Sound): Sound
-	local sound = Instance.new("Sound")
-	sound.SoundId = config.Id
-	sound.Volume = config.Volume
-	return sound
-end
-
-function MusicController:OnInit()
-	validateConfig()
-	-- Separate groups so a settings menu can set music and SFX volume independently later.
-	self._musicGroup = getGroup("Music")
-	self._sfxGroup = getGroup("SFX")
-end
+function MusicController:OnInit() end
 
 function MusicController:OnStart()
-	local preload = {}
-	for _, sounds in { SoundConfig.Music, SoundConfig.SFX } do
-		for _, config in sounds do
-			table.insert(preload, makeSound(config))
+	self._musicGroup = SoundService:WaitForChild("Music") :: SoundGroup
+	self._sfxGroup = SoundService:WaitForChild("SFX") :: SoundGroup
+	for _, name in SoundConfig.Playlist do
+		if not getTemplate(self._musicGroup, name) then
+			warn(`MusicController: playlist track "{name}" is not a Sound in SoundService.Music`)
+		end
+	end
+	for name in SoundConfig.Cooldowns do
+		if not getTemplate(self._sfxGroup, name) then
+			warn(`MusicController: SoundConfig.Cooldowns has "{name}", which is not a Sound in SoundService.SFX`)
 		end
 	end
 	task.spawn(function()
-		ContentProvider:PreloadAsync(preload)
-		for _, sound in preload do
-			sound:Destroy()
-		end
+		ContentProvider:PreloadAsync({ self._musicGroup :: Instance, self._sfxGroup :: Instance })
 	end)
 
 	BridgeNet2.ReferenceBridge(Bridges.PlaySound):Connect(function(content: any)
@@ -131,28 +97,43 @@ function MusicController:OnStart()
 		fenceState = state
 	end)
 
-	self:PlayMusic(SoundConfig.DefaultMusic)
+	local first = SoundConfig.Playlist[1]
+	if first then
+		self:PlayMusic(first)
+	end
 end
 
+-- Plays a track from SoundService.Music; when it ends, the playlist continues after it.
 function MusicController:PlayMusic(name: string)
 	if name == self._musicName then
 		return
 	end
-	local config = SoundConfig.Music[name]
-	if not config then
-		warn(`MusicController: no music "{name}"`)
+	local template = getTemplate(self._musicGroup, name)
+	if not template then
+		warn(`MusicController: no music "{name}" in SoundService.Music`)
 		return
 	end
 	self:StopMusic()
 
-	local sound = makeSound(config)
-	sound.Name = name
-	sound.Looped = true
+	local sound = template:Clone()
+	sound.Looped = false
 	sound.Volume = 0
 	sound.SoundGroup = self._musicGroup
 	sound.Parent = SoundService
+	sound.Ended:Once(function()
+		if self._music ~= sound then
+			return
+		end
+		local index = table.find(SoundConfig.Playlist, name) or 0
+		local nextName = SoundConfig.Playlist[index % #SoundConfig.Playlist + 1] or name
+		if nextName == name then
+			-- Only one track to play: clear the name so PlayMusic doesn't treat it as already playing.
+			self._musicName = nil
+		end
+		self:PlayMusic(nextName)
+	end)
 	sound:Play()
-	TweenService:Create(sound, TweenInfo.new(SoundConfig.MusicFadeTime), { Volume = config.Volume }):Play()
+	TweenService:Create(sound, TweenInfo.new(SoundConfig.MusicFadeTime), { Volume = template.Volume }):Play()
 	self._music = sound
 	self._musicName = name
 end
@@ -171,23 +152,22 @@ function MusicController:StopMusic()
 	fade:Play()
 end
 
--- at: a world position or a part to play from; nil plays it flat.
+-- Plays a Sound from SoundService.SFX. at: a world position or a part to play from; nil plays it flat.
 function MusicController:PlaySFX(name: string, at: (Vector3 | BasePart)?)
-	local config = SoundConfig.SFX[name]
-	if not config then
-		warn(`MusicController: no SFX "{name}"`)
+	local template = getTemplate(self._sfxGroup, name)
+	if not template then
+		warn(`MusicController: no SFX "{name}" in SoundService.SFX`)
 		return
 	end
+	local cooldown = SoundConfig.Cooldowns[name]
 	local now = os.clock()
-	if config.Cooldown and now - (self._lastPlayed[name] or -math.huge) < config.Cooldown then
+	if cooldown and now - (self._lastPlayed[name] or -math.huge) < cooldown then
 		return
 	end
 	self._lastPlayed[name] = now
 
-	local sound = makeSound(config)
+	local sound = template:Clone()
 	sound.SoundGroup = self._sfxGroup
-	sound.RollOffMinDistance = SoundConfig.SFXRollOffMin
-	sound.RollOffMaxDistance = SoundConfig.SFXRollOffMax
 	-- PlayOnRemove lets the engine play and clean up the one-shot, so nothing waits on Ended.
 	sound.PlayOnRemove = true
 

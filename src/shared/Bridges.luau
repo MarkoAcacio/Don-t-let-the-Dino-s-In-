@@ -8,7 +8,7 @@ local Bridges = {
 	CarryPickup = "CarryPickup",
 	-- client -> server (no payload): the stack was dropped to pick up another item; the server empties its budget.
 	CarryDrop = "CarryDrop",
-	-- server -> client { Kind: "Music" | "SFX", Name: string, At: (Vector3 | BasePart)? }: play a SoundConfig sound.
+	-- server -> client { Kind: "Music" | "SFX", Name: string, At: (Vector3 | BasePart)? }: play a Sound from SoundService.Music / .SFX.
 	PlaySound = "PlaySound",
 }
 
