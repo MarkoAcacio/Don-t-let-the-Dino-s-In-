@@ -35,6 +35,22 @@ local CustomerConfig = {
 	BackRowLunge = 0.5,
 	-- Break: dinos in front of a table bob while eating.
 	EatBob = 0.5,
+
+	-- Queue: each item a table eats feeds the nearest idle front-row dino within EaterReach studs (along the fence) of
+	-- that table. It eats for EatTime (bobbing at EatBobRate rad/s), fades out over FadeTime and leaves; the dino
+	-- behind walks up into its spot (WalkSpeed studs/s, hopping WalkHop studs at WalkHopRate rad/s), the next one
+	-- QueueDelay s later, and a newcomer fades in EnterBack studs behind the back row. RetryDelay: wait for a spot
+	-- behind that is still being refilled.
+	EaterReach = 12,
+	EatTime = 0.5,
+	EatBobRate = 14,
+	FadeTime = 0.5,
+	WalkSpeed = 9,
+	WalkHop = 0.3,
+	WalkHopRate = 16,
+	QueueDelay = 0.12,
+	RetryDelay = 0.2,
+	EnterBack = 6,
 }
 
 return table.freeze(CustomerConfig)

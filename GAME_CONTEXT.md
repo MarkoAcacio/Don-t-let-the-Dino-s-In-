@@ -216,6 +216,7 @@ into the project file.
 | 2026-12-13 | Go: keep building (reference at 4.4K CCU at a US off-peak hour). Launch target **~Dec 27** to catch the holiday break; scope cuts decided as we go. | **user's call** |
 | 2026-12-13 | #6: cash pile converts to the wallet on leave (added to saved data automatically). #2: partial pad payments persist. Carry stack runs on the client; server validates deposits and owns everything downstream (see Core loop). | **user's call** |
 | 2026-12-06 | Chopping stump between the coop and the grill: chickens are processed into raw meat there before cooking. How it works (pad, timing) is still open. | **user's call** |
+| 2026-12-07 | The horde behaves like a queue: a fed dino eats, fades out and leaves; the ones behind walk up to take its spot; a new one arrives at the back. | **user's call** |
 | 2026-12-07 | Tables eat fast: a delivered stack is gone in 3–4 s (`CustomerConfig.EatInterval` 0.45, was 2), so eating feels instant like pickup and delivery. The table is no longer the loop's bottleneck. | **user's call** |
 | 2026-12-07 | Food is delivered on the `CashPile` strip, which also collects cash; the separate `FeedingTable2.DropOff` spot is gone. | **user's call** |
 | 2026-12-07 | Middle table (`FeedingTable2`) made larger; the fence gaps for the left/right tables filled with matching fence. | **user's call** |
@@ -243,7 +244,7 @@ into the project file.
 | 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
 | 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
 | 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill done (M2): input → 0.4 s/item → output (was 1.5, "really slow", user), catches up after hitches; skewer visual; Spr table pop + sparkle burst on cook |
-| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 0.45 s (a stack of 8 in ~3.6 s, user's call 2026-12-07; was 1 per 2 s) and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence line (`Barrier.FenceWall`, static) or the table but never past it (measured ≥ 0.49 studs clear in every state, 2026-12-07), and lunges with the fence's jolt wave; camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 0.45 s (a stack of 8 in ~3.6 s, user's call 2026-12-07; was 1 per 2 s) and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence line (`Barrier.FenceWall`, static) or the table but never past it (measured ≥ 0.49 studs clear in every state, 2026-12-07), and lunges with the fence's jolt wave; queue behaviour (2026-12-07, user's call): each item a table eats feeds the nearest idle front-row dino (within `EaterReach` 12 studs of the table), which eats 0.5 s and fades out; the dinos behind step up one by one and a newcomer fades in at the back, so the horde stays at 56; camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet |
 | 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence gives per state (`ThreatConfig.FenceLean` 0/15/30°, `FenceBulge` 0/0.8/1.6 studs mid-run, Spr-sprung), jolt pulses run along it (shared `FenceController.GetJolt`, the dinos lunge with them), sideways jitter and a faster blink while Breaking; post tops move 1.6–4.4 studs at Breaking (median 3.0). Hidden while Broken; fed back to Calm it overshoots ~5.5° past upright and settles, with a green flash. Camera stomps/break shake. HUD hunger bar removed (2026-12-07). No alarm sound (M9) |
 | 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect (the same strip delivers food, 2026-12-07); pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
 | 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | not started |
@@ -379,6 +380,11 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: Dino queue (`CrowdController` rewritten around fixed slots; `CustomerConfig` queue values). Each table
+  serving feeds a front-row dino, which eats and fades out; the column steps up and a newcomer walks in at the back.
+  Solo test: 8 servings, horde back to 56 (55 at the lowest), up to 4 fading and 11 stepping up at once, no dino past
+  the fence or table (closest 0.80 studs).
 
 - 2026-12-07: Tables eat 1 item per 0.45 s (was 2 s, user's call): 8 skewers eaten in 3.59 s, $40 to the pile, in a
   solo Studio test. `ThreatConfig.ServingRelief` comment updated (one stack = 64 hunger).
