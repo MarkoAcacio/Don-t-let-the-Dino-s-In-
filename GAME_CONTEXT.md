@@ -270,7 +270,7 @@ into the project file.
 | 37 | Contextual offers | | | | not started |
 | 38 | Analytics funnels | | | | not started |
 | 39 | HUD | — | `HudController` | `HudConfig` | cash label bottom-left (2026-12-07), raised above the thumbstick on touch (checked iPhone 17 Pro, iPad Pro 13", PC); font = default TextLabel family, weight Black; no hunger bar (the fence shows it); rest of the HUD later |
-| 40 | Audio and juice | `SoundManager` (bridge `PlaySound`) | `MusicController` | `SoundConfig` | sound pass (2026-12-07): the sounds are Sound instances in Studio, `SoundService.Music` and `SoundService.SFX` (SoundGroups; id and volume set on the instance, saved in the place, not Rojo). BGM playlist `RelaxedScene` (APM, user's pick) → `HappyAndCarefree` (APM, no whistle) → repeat, crossfaded; **instrumental only, no vocals (user's rule)**. SFX on the juice signals (pickup, deposit, cook, cash collect, wrong item, fence Breaking roar, back-to-Calm chime); `SoundConfig.Cooldowns` (pickup 0.3 s, cook 1.2 s, wrong item 0.5 s). Playtested: playlist advances, all 7 SFX found via the bridge. Volumes not balanced by ear. M9: music per level, dino growls/footsteps, UI clicks, mix |
+| 40 | Audio and juice | `SoundManager` (bridge `PlaySound`) | `MusicController` | `SoundConfig` | sound pass (2026-12-07): the sounds are Sound instances in Studio, `SoundService.Music` and `SoundService.SFX` (SoundGroups; id and volume set on the instance, saved in the place, not Rojo). BGM playlist `RelaxedScene` (APM, user's pick) → `HappyAndCarefree` (APM, no whistle) → repeat, crossfaded; **instrumental only, no vocals (user's rule)**. SFX on the juice signals (pickup, deposit, cook, cash collect, wrong item, fence Breaking roar, back-to-Calm chime); `SoundConfig.Cooldowns` (pickup 0.3 s, cook 1.2 s, wrong item 0.5 s). Playtested: playlist advances, all 7 SFX found via the bridge. BGM volume 0.55 (user's call); SFX 0.35–0.6, not balanced by ear. M9: music per level, dino growls/footsteps, UI clicks, mix |
 | 41 | Mobile pass | | | | not started |
 | 42 | Camera (top-down follow, zoom limits, occlusion fade) | — | `CameraController` | `CameraConfig` | built: follow + zoom, looks from the back toward the fence (flipped 2026-12-13); occlusion fade waits for M9 |
 | 43 | Camp work-area barrier (owner only) | `PlotManager` | | `PlotConfig` | half: Studio `FenceWall` blocks players at the fence line (`PlayerBarrier` group); owner-only entry not started |
@@ -381,6 +381,8 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: BGM volume 0.3 → 0.55 on both tracks (user's call). Place v76.
 
 - 2026-12-07: Sounds moved into Studio Sound instances (`SoundService.Music` / `.SFX`); `SoundConfig` keeps only
   the playlist, cooldowns and fade time. BGM: `RelaxedScene` (user's pick, 1848354536) and `HappyAndCarefree`
