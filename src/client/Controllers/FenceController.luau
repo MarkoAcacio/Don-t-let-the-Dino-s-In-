@@ -22,6 +22,8 @@ local player = Players.LocalPlayer
 type Fence = {
 	Plot: Model,
 	Model: Model,
+	-- A part was added or removed (a side table's gap opened): rebuilt on the next check.
+	Stale: boolean,
 	-- The fence's ground line (plot axes): every part leans about its X axis.
 	Line: CFrame,
 	Parts: { BasePart },
@@ -129,7 +131,8 @@ function FenceController:OnStart()
 		end
 		local now = os.clock()
 		for _, fence in self._fences do
-			if fence.Animate and fence.State ~= "Broken" then
+			-- A stale fence may hold parts the server just removed; it's rebuilt on the next check.
+			if fence.Animate and not fence.Stale and fence.State ~= "Broken" then
 				self:_Animate(fence, now)
 			end
 		end
@@ -151,7 +154,7 @@ function FenceController:_UpdateFences()
 		local distance = (plot:GetPivot().Position - root.Position).Magnitude
 		local fence = self._fences[plot]
 		-- A streamed-out fence comes back as a new Model, so the old record is dropped.
-		if fence and (distance > ThreatConfig.VisualRadius or not fence.Model:IsDescendantOf(plot)) then
+		if fence and (distance > ThreatConfig.VisualRadius or fence.Stale or not fence.Model:IsDescendantOf(plot)) then
 			fence.Trove:Destroy()
 			self._fences[plot] = nil
 			fence = nil
@@ -211,6 +214,7 @@ function FenceController:_Watch(plot: Model): Fence?
 	local fence: Fence = {
 		Plot = plot,
 		Model = model,
+		Stale = false,
 		Line = line,
 		Parts = parts,
 		Rest = rest,
@@ -228,10 +232,24 @@ function FenceController:_Watch(plot: Model): Fence?
 		Spr.stop(lean)
 		Spr.stop(push)
 		if model.Parent then
-			Workspace:BulkMoveTo(parts, homes, Enum.BulkMoveMode.FireCFrameChanged)
+			local present, presentHomes = {}, {}
+			for index, part in parts do
+				if part:IsDescendantOf(Workspace) then
+					table.insert(present, part)
+					table.insert(presentHomes, homes[index])
+				end
+			end
+			Workspace:BulkMoveTo(present, presentHomes, Enum.BulkMoveMode.FireCFrameChanged)
 			setHidden(model, false)
 		end
 	end)
+	local function markStale(descendant: Instance)
+		if descendant:IsA("BasePart") then
+			fence.Stale = true
+		end
+	end
+	trove:Connect(model.DescendantAdded, markStale)
+	trove:Connect(model.DescendantRemoving, markStale)
 
 	local function applyState()
 		self:_Apply(fence, plot:GetAttribute(ThreatConfig.StateAttribute) :: string?)

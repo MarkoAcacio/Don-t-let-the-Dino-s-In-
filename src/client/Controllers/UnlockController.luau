@@ -60,6 +60,16 @@ local function findLabel(id: any): string
 	return ""
 end
 
+-- Names of the models a buy can clone into a plot.
+local templateNames: { [string]: true } = {}
+for _, entries in UnlockConfig.Levels do
+	for _, entry in entries do
+		if entry.Template then
+			templateNames[entry.Template] = true
+		end
+	end
+end
+
 local function lerp(range: { number }, t: number): number
 	return range[1] + (range[2] - range[1]) * t
 end
@@ -128,7 +138,7 @@ function UnlockController:OnStart()
 	local plots = Workspace:WaitForChild(PlotConfig.PlotsFolderName)
 	for _, plot in plots:GetChildren() do
 		plot.ChildAdded:Connect(function(child)
-			if not child:IsA("Model") then
+			if not child:IsA("Model") or not templateNames[child.Name] then
 				return
 			end
 			-- The clone often replicates before the announcement; whichever comes second pops it.

@@ -27,16 +27,16 @@ local CashTowerController = {
 	_towerTrove = Trove.new(),
 }
 
-local function billCount(cash: number, max: number): number
-	return math.clamp(math.ceil(cash / EconomyConfig.BillValue), 0, max)
-end
-
--- Log scale, so a first $5 already shows a few bills and millions still fit under the cap.
-local function towerBillCount(cash: number): number
+-- Log scale, so a first $5 already shows a few bills, each x10 adds the same number, and millions fit under the cap.
+local function logBillCount(cash: number, perDecade: number, max: number): number
 	if cash <= 0 then
 		return 0
 	end
-	return math.min(math.ceil(EconomyConfig.TowerBillsPerDecade * math.log10(cash + 1)), EconomyConfig.TowerMaxBills)
+	return math.min(math.ceil(perDecade * math.log10(cash + 1)), max)
+end
+
+local function towerBillCount(cash: number): number
+	return logBillCount(cash, EconomyConfig.TowerBillsPerDecade, EconomyConfig.TowerMaxBills)
 end
 
 local function newBill(anchored: boolean): Part
@@ -87,8 +87,8 @@ function CashTowerController:_WatchPile(pad: Instance)
 	local bills = trove:Extend()
 
 	local lastCash = 0
+	local shown = -1
 	local function render()
-		bills:Clean()
 		local cash = (pad:GetAttribute(EconomyConfig.PileAttribute) :: number?) or 0
 		-- The server clears the pile when its owner collects it (or leaves, but then this client is gone).
 		local plot = Pads.GetPlot(pad)
@@ -97,19 +97,23 @@ function CashTowerController:_WatchPile(pad: Instance)
 			self.CashCollected:Fire(lastCash)
 		end
 		lastCash = cash
-		local count = billCount(cash, EconomyConfig.PileMaxBills)
+		local count = logBillCount(cash, EconomyConfig.PileBillsPerDecade, EconomyConfig.PileMaxBills)
+		-- Every serving changes the cash, but on a log scale rarely the bill count.
+		if count == shown then
+			return
+		end
+		shown = count
+		bills:Clean()
 		local perStack = EconomyConfig.PileBillsPerStack
 		local stacks = math.ceil(count / perStack)
-		local spacing = EconomyConfig.BillSize.X * 1.4
+		local size = EconomyConfig.BillSize * EconomyConfig.PileBillScale
+		local spacing = size.X * 1.4
 		for index = 0, count - 1 do
 			local stack = index // perStack
 			local bill = bills:Add(newBill(true))
+			bill.Size = size
 			bill.CFrame = pad.CFrame
-				* CFrame.new(
-					(stack - (stacks - 1) / 2) * spacing,
-					pad.Size.Y / 2 + EconomyConfig.BillSize.Y * ((index % perStack) + 0.5),
-					0
-				)
+				* CFrame.new((stack - (stacks - 1) / 2) * spacing, pad.Size.Y / 2 + size.Y * ((index % perStack) + 0.5), 0)
 			bill.Parent = pad
 		end
 	end

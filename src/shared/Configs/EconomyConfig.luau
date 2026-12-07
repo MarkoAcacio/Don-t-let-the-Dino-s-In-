@@ -7,10 +7,13 @@ local EconomyConfig = {
 	-- Cash waiting on a plot's cash pile, set by the server on the CashPile pad.
 	PileAttribute = "Cash",
 
-	-- Cash pile visuals: one bill per BillValue cash, capped.
-	BillValue = 10,
-	PileMaxBills = 40,
+	-- Cash pile visuals, log scale: bills = ceil(PileBillsPerDecade * log10(cash + 1)), so $40 shows 17, $400 27,
+	-- $4K 37, $100K 50, capped at PileMaxBills ($1M).
+	PileBillsPerDecade = 10,
+	PileMaxBills = 60,
 	PileBillsPerStack = 5,
+	-- Pile bills are this many times BillSize (the back tower's), so the pile reads from the camera.
+	PileBillScale = 2,
 	-- Tower on your back is log scale (GDD §5.2): bills = ceil(TowerBillsPerDecade * log10(cash + 1)), so $5 shows 4,
 	-- $40 shows 7, $1K shows 13, $1M shows 25. Capped to keep it below a neighbour's view (see GAME_CONTEXT Camera).
 	TowerBillsPerDecade = 4,

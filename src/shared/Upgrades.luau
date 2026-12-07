@@ -4,6 +4,7 @@
 -- stack agree. Pure: pass the LevelState you read (DataManager:Get / DataController:Get).
 local Configs = script.Parent.Configs
 local CarryConfig = require(Configs.CarryConfig)
+local CustomerConfig = require(Configs.CustomerConfig)
 local MachineConfig = require(Configs.MachineConfig)
 local UnlockConfig = require(Configs.UnlockConfig)
 
@@ -30,6 +31,11 @@ end
 function Upgrades.GetCapacity(levelState: any, level: number): number
 	local _, extra = Upgrades.Count(levelState, level, "Capacity")
 	return CarryConfig.Capacity + extra
+end
+
+-- Most items a feeding table may hold.
+function Upgrades.GetTableCap(levelState: any, level: number): number
+	return CustomerConfig.TableStockFactor * Upgrades.GetCapacity(levelState, level)
 end
 
 function Upgrades.GetWalkSpeed(levelState: any, level: number): number

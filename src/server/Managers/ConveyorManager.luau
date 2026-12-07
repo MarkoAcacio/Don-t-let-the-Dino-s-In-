@@ -38,6 +38,9 @@ function ConveyorManager:OnStart()
 	if ConveyorConfig.Interval <= 0 or ConveyorConfig.TravelTime < 0 then
 		warn("ConveyorManager: ConveyorConfig.Interval must be positive and TravelTime not negative")
 	end
+	if ConveyorConfig.MaxQueued < 1 or ConveyorConfig.BackedUpQueue < ConveyorConfig.MaxQueued then
+		warn("ConveyorManager: ConveyorConfig.MaxQueued must be at least 1 and BackedUpQueue at least MaxQueued")
+	end
 	PlotManager.PlotReleased:Connect(function(_player: Player, plot: Model)
 		self._belts[plot] = nil
 	end)
@@ -68,8 +71,11 @@ function ConveyorManager:_Tick(dt: number)
 		belt.Timer += dt
 		while belt.Timer >= ConveyorConfig.Interval do
 			-- What will be waiting when this item lands: the input now, plus the belt, minus what cooks meanwhile.
-			local queued = Pads.GetCount(to) + #belt.Arrivals - ConveyorConfig.TravelTime / cookTime
-			if queued >= ConveyorConfig.MaxQueued or ZoneManager:TakeCount(from, 1) == 0 then
+			-- A blocked machine cooks nothing, and then the backup may stack higher.
+			local blocked = MachineManager:IsBlocked(to)
+			local queued = Pads.GetCount(to) + #belt.Arrivals - (if blocked then 0 else ConveyorConfig.TravelTime / cookTime)
+			local limit = if blocked then ConveyorConfig.BackedUpQueue else ConveyorConfig.MaxQueued
+			if queued >= limit or ZoneManager:TakeCount(from, 1) == 0 then
 				belt.Timer = ConveyorConfig.Interval
 				break
 			end

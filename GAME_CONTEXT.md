@@ -149,13 +149,13 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
   | Template | `UpgradeId` | Bought at | Plot-local position |
   | --- | --- | --- | --- |
   | `Conveyor` (3 × `Assets.ConveyorBelt` ×1.6, stump → grill input, towards the fire only, user's call) | `Conveyor` | `ConveyorPad` (−2, 32) | centre (0.1, 26.5), feeds the back of `GrillInput` |
-  | `FeedingTable1` (left) + `DropOff` | `FeedingTable1` | `UpgradePad1` (−33, −6), left wall | (−19, −22.2) |
-  | `FeedingTable3` (right) + `DropOff` | `FeedingTable3` | `UpgradePad2` (33, 14), right wall | (19, −22.2) |
+  | `FeedingTable1` (left side table) | `FeedingTable1` | `UpgradePad1` (−33, −6), left wall | (−19, −22.2) |
+  | `FeedingTable3` (right side table) | `FeedingTable3` | `UpgradePad2` (33, 14), right wall | (19, −22.2) |
 
-  **`FeedingTable1`/`FeedingTable3` are now unused by the layout** (2026-12-07): their fence gaps were filled with
-  matching fence, and their `DropOff` spots belong to the old drop-off design. Kept in `PlotUnlocks` (user's
-  instruction); decide whether extra tables come back (they'd need a fence gap and their `Top` tagged as the
-  `Table` pad) or the templates go.
+  **Side tables are back as upgrades (user's call, 2026-12-07):** scale 0.8 like `FeedingTable2`, `Top` tagged as the
+  `Table` pad, old `DropOff` deleted. The fence logs in each gap (2 posts + 3 rail pairs, |x ∓ 19| < 4.5) carry
+  `OpenedBy = FeedingTable1/3`; `UnlockManager` takes them out of the plot once that table is bought (back on a wipe
+  or when the plot is released). Food from the strip and the workers goes to the least-stocked table.
 
   **Unlock spots (M4):** `UpgradePad1` (−33, −6), `UpgradePad2` (33, 14), `UpgradePad3` (29.3, 6.4), `UpgradePad4`
   (29.3, −1), `HireButcherPad` (−12, 34; moved back from z 32 so it clears the stump's pickup zone), `ConveyorPad`
@@ -165,7 +165,7 @@ Multiplayer servers, one private camp per player; the map, chat, events and lead
   **Stump (M4, in every plot):** `Greybox.Stump` (−12, 26.5) with an invisible `Top` (MachineOutput, `MachineId`
   Stump, `PadMargin` 2.5) and `StumpInput` (−12, 19), a copy of `GrillInput`. The `Stump` template left `PlotUnlocks`.
   **`WorkerPath` (M4, in every plot):** parts `1` (19.7, 12.6, beside the grill output) and `2` (19.7, −13, on the
-  strip), invisible, CanCollide/CanQuery/CanTouch off.
+  strip), invisible, CanCollide/CanQuery/CanTouch off, `ModelStreamingMode` Atomic (arrives whole).
 - **Layout rules (user, 2026-12-13; checked by measurement 2026-12-13):**
   - Pads stay off the walking routes coop → grill input → grill output → cash strip → coop (partial payment
     drains cash on step). Every pad is ≥ 5.7 studs from every route.
@@ -253,13 +253,13 @@ into the project file.
 | 8 | Carry stack | `CarryManager` | `CarryController` | `CarryConfig` | done (M2): client stack in front, fly-in/out, drop on switch, wrong-item flash, MAX label; server budget checks deposits/pickups (per-bridge rate limits). Hold pose waits for the published animation id |
 | 9 | Source (coop) | `CarryManager` | `CarryController` | `LevelConfig` | done (M2): free chicken every 0.12 s; no coop VFX |
 | 10 | Machines | `MachineManager` | `MachineController` | `MachineConfig` | grill done (M2): input → 0.4 s/item → output (was 1.5, "really slow", user), catches up after hitches; skewer visual; Spr table pop + sparkle burst on cook. Stump done (M4): chicken → raw meat, 0.25 s, by hand (owner at it) until the Butcher; boot warns per plot missing a machine pad |
-| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 0.45 s (a stack of 8 in ~3.6 s, user's call 2026-12-07; was 1 per 2 s) and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence line (`Barrier.FenceWall`, static) or the table but never past it (measured ≥ 0.49 studs clear in every state, 2026-12-07), and lunges with the fence's jolt wave; queue behaviour (2026-12-07, user's call): each item a table eats feeds the nearest idle front-row dino (within `EaterReach` 12 studs of the table), which eats 0.5 s and fades out; the dinos behind step up one by one and a newcomer fades in at the back, so the horde stays at 56; camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet |
+| 11 | Feeding tables + crowd | `CustomerManager` | `MachineController` (stock), `CrowdController` | `CustomerConfig` | done: tables eat 1 per 0.45 s (a stack of 8 in ~3.6 s, user's call 2026-12-07; was 1 per 2 s) and pay the pile (`Served` signal); food is delivered from the cash strip (2026-12-07). Horde (2026-12-07): `LevelConfig.CrowdSize` 56 dinos per nearby camp in 4 staggered rows, sizes ×0.8–1.2, pooled single parts moved with one `BulkMoveTo` per camp, client-only; front row presses up to the fence line (`Barrier.FenceWall`, static) or the table but never past it (measured ≥ 0.49 studs clear in every state, 2026-12-07), and lunges with the fence's jolt wave; queue behaviour (2026-12-07, user's call): each item a table eats feeds the nearest idle front-row dino (within `EaterReach` 12 studs of the table), which eats 0.5 s and fades out; the dinos behind step up one by one and a newcomer fades in at the back, so the horde stays at 56; camps beyond `CreatureConfig.AnimateRadius` frozen. No order bubbles yet. Stock cap (2026-12-07): a table holds at most `TableStockFactor` 2 × the owner's stack capacity (16/24/32); past it a deposit flashes red and workers wait. Side tables (M4 fix): the horde and the fence rebuild when a table is bought or a gap opens |
 | 12 | Hunger/fence | `ThreatManager` | `FenceController` | `ThreatConfig` | done (M3, solo-tested 2026-12-07): meter, states, soft break, grace; fence gives per state (`ThreatConfig.FenceLean` 0/15/30°, `FenceBulge` 0/0.8/1.6 studs mid-run, Spr-sprung), jolt pulses run along it (shared `FenceController.GetJolt`, the dinos lunge with them), sideways jitter and a faster blink while Breaking; post tops move 1.6–4.4 studs at Breaking (median 3.0). Hidden while Broken; fed back to Calm it overshoots ~5.5° past upright and settles, with a green flash. Camera stomps/break shake. HUD hunger bar removed (2026-12-07). No alarm sound (M9) |
-| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect (the same strip delivers food, 2026-12-07); pile → wallet on leave and save/reload verified (2026-12-07); pile bills linear, back tower log scale |
-| 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | done (M4, solo bot-tested 2026-12-07): 10-pad level-1 list, 2 visible, drain on the shared tick (full price in 1.5 s), partial payments + buys saved and kept on a rejoin to another plot; price/name/fill on the pad; effects ported from CatchAFarm (corners float green, rising tick, pop + wiggle + burst on buy, bought model scales in) and RunAPizzaShop (bills sucked from your HRP into the pad); sounds `SFX.PadTick` / `PadBought` (Roblox built-ins, placeholders) |
+| 13 | Cash pile + wallet | `CashManager` | `CashTowerController` | `EconomyConfig` | done (M2): walk the strip to collect (the same strip delivers food, 2026-12-07); pile → wallet on leave and save/reload verified (2026-12-07); back tower log scale. Pile log scale too (2026-12-07): `PileBillsPerDecade` 10, cap 60, bills ×2 size (`PileBillScale`): $40 = 17 bills in 4 stacks, $400 = 27, $4K = 37 in 8 stacks; rebuilt only when the bill count changes |
+| 14 | Unlock pads | `UnlockManager` | `UnlockController` | `UnlockConfig` | done (M4, solo bot-tested 2026-12-07): 12-pad level-1 list (side tables added), 2 visible, drain on the shared tick (full price in 1.5 s), partial payments + buys saved and kept on a rejoin to another plot; price/name/fill on the pad; effects ported from CatchAFarm (corners float green, rising tick, pop + wiggle + burst on buy, bought model scales in) and RunAPizzaShop (bills sucked from your HRP into the pad); sounds `SFX.PadTick` / `PadBought` (Roblox built-ins, placeholders). Cmdr `unlock <player> <id|all>` and `givesessioncash <player> <amount>` (pile) for testing |
 | 15 | Multiplier calc | `CashManager:GetCashMultiplier` | — | `EconomyConfig` | built (M2): no terms yet, always 1, cap 10 |
 | 16 | Levels/camps | `LevelManager` | `LevelController` | `LevelConfig` | not started |
-| 17 | Workers | `WorkerManager` | — | `WorkerConfig` | server done (M4): up to 3, load 8 at the grill output, walk `WorkerPath` at 12 studs/s, feed the emptiest table, walk back; phase on plot attributes `Worker{i}Phase/Since/Carry`. First worker ends the level-1 grace. **No visuals yet** (separate task, user's call 2026-12-07) |
+| 17 | Workers | `WorkerManager` | `WorkerController` | `WorkerConfig` | server done (M4): up to 3, load 8 at the grill output, walk `WorkerPath` at 12 studs/s, feed the emptiest table, walk back; phase on plot attributes `Worker{i}Phase/Since/Carry`. First worker ends the level-1 grace. Loads only while a table has room, unloads what fits. Visuals (2026-12-07): `WorkerController` draws a pooled placeholder walker (body + head, no Humanoid) per hired worker along `WorkerPath`, carrying a visible skewer stack; frozen beyond `AnimateRadius`. Worker art later |
 | 18 | Conveyor | `ConveyorManager` | `ConveyorController` | `ConveyorConfig` | done (M4): bought → `PlotUnlocks.Conveyor` cloned in; moves raw meat stump → grill input, 1 per 0.3 s, 2 s ride (client draws each item on the belt); holds back so at most 4 wait at the grill input (no pile, user: "should not STACK") |
 | 19 | Player stat upgrades | `UnlockManager` + `shared/Upgrades` | `CarryController` | `UnlockConfig` | done (M4): stack capacity (+4 ×2), boots (walk 16 → 22), fast grill (×2); derived from `LevelState.Unlocks`, no new data keys |
 | 20 | Rebirth | `RebirthManager` | UI | `RebirthConfig` | not started |
@@ -356,27 +356,52 @@ wallet. Optional: dinos that run through the player knock the carry stack off (s
 | #17 Workers (max 3) | Carry cooked food grill output → cash strip on a waypoint loop; server simulates counts and timing; the first worker ends the level-1 grace. Walker visuals are a separate task (user's call) |
 | NEXT pad | Appears last; what it does is M5 |
 
-**Level-1 order (user's):** capacity +4 → boots → worker 1 → butcher → conveyor → grill speed → worker 2 →
-capacity +4 → worker 3 → NEXT.
-**Prices `[TUNE]`:** geometric 170 × 1.3 (170, 220, 290, 370, 490, 630, 820, 1100, 1400, 1800). Not ×2.2–2.8 (GDD
-§5.5): 10 pads in 15–20 min only fit at ~×1.3. Sources: `tools/income_sim.py` and a client bot that played a fresh
-save in Studio (real walking, hand-chopping, buying in order; fence breaks after grace included).
-Measured run at 170 × 1.35: first pad 1.9 min, boots 3.2, worker 1 5.6, butcher 8.5, grill speed 12.1, worker 2
-13.6, capacity +4 15.9, worker 3 18.6, NEXT **22.4 min** (too slow). Measured income per phase: $1.9/s at start,
-~$2.5/s with capacity/boots/worker 1, ~$5/s with the butcher, **$11/s from the conveyor on**. Projected from those
-rates at 170 × 1.3: first pad ~1.5 min (the bot walks over after a lap, ~1.6), worker 1 ~5.0, buy-out ~18 min
-(not re-run).
-**Finding: one table caps level-1 income at $11.1/s** (1 item / 0.45 s × $5). Once the conveyor runs, grill speed,
-workers 2–3 and capacity +4 add no income, and the surplus piles up as table stock (840 items after a buy-out run,
-lost on leave). Options: bring back `FeedingTable1/3` as pads, raise the eat rate per worker/level, or cap what
-workers deliver. **[DECIDE]**
+**Level-1 order (user's, side tables added after the conveyor):** capacity +4 → boots → worker 1 → butcher →
+conveyor → **table** → grill speed → worker 2 → **table** → capacity +4 → worker 3 → NEXT. The second table comes after
+worker 2, not straight after the first: back to back it adds nothing (the grill is the limit until Fast Grill).
+**Rates retuned so automation never caps below the tables:** stump 0.25 → 0.15 s, `ButcherInterval` 0.3 → 0.15,
+belt `Interval` 0.3 → 0.15, Fast Grill ×3 (`Effect` 2, was ×2). Once the conveyor runs, income = the smallest of raw
+meat supply (6.7/s), the grill (2.5/s, 7.5/s with Fast Grill), carrying (workers 1.5/s each + the player) and the
+tables (2.2/s each), so each later pad lifts whichever binds.
+**Prices `[TUNE]`:** geometric 100 × 1.43: 100, 140, 200, 290, 420, 600, 860, 1200, 1700, 2500, 3600, 5100. Not
+×2.2–2.8 (GDD §5.5): 12 pads in 15–20 min only fit at ~×1.4. First price = ~2.5 laps ($40 a lap). Sources:
+`tools/income_sim.py` (every purchase raises income in the model) and a client bot that plays a fresh save in Studio
+(real walking, hand-chopping, buying the cheapest shown pad; fence breaks after the grace included).
+**Measured (bot, fresh save, 100 × 1.43, 2026-12-07):**
+
+| # | Pad | Price | Bought at | $/s before it (measured) |
+| --- | --- | --- | --- | --- |
+| 1 | +4 Stack | 100 | 1:28 | 1.6 |
+| 2 | Boots | 140 | 2:40 | 2.2 |
+| 3 | Worker 1 | 200 | 3:45 | 2.5 |
+| 4 | Butcher | 290 | 6:03 | 2.2 |
+| 5 | Conveyor | 420 | 7:56 | 3.9 |
+| 6 | Table (left) | 600 | 9:01 | 9.5 |
+| 7 | Fast Grill | 860 | 10:05 | 13.5 |
+| 8 | Worker 2 | 1200 | 11:17 | 16.6 |
+| 9 | Table (right) | 1700 | 12:35 | 21.0 |
+| 10 | +4 Stack | 2500 | 14:16 | 26.3 |
+| 11 | Worker 3 | 3600 | 16:29 | 26.1 |
+| 12 | NEXT | 5100 | **19:37** | 27.0 |
+
+First pad 88 s (target ≤ 90). Two dips in the measurement: after Worker 1 (2.5 → 2.2; the bot keeps running the full
+loop while the worker takes food it waited for, and the grace ends with the first worker) and after the second +4
+(flat ~26: the grill output, not carrying, binds then). An earlier run at ×1.46 took 20:10.
+**Hunger with automation [DECIDE]:** relief 8 per serving vs a rise of 1.2/s means any supply above 0.15 items/s
+keeps the camp at 0; the bought-out camp serves ~5/s, so hunger stays at 0 while the camp runs. The stock cap fixes
+the drain time: cut the supply in a bought-out camp and the tables were empty within 10 s, hunger 0 → 42 (Restless)
+in 40 s, back to Calm within 20 s of supply returning (verified). Before the cap, an 800-item stock kept it at 0 for
+minutes. Keeping the siege after automation needs a tuning call (e.g. hunger rise per table/level, or lower relief).
+**Backup stacks visibly (user's call):** the grill stops at `OutputCap` 16 cooked; while it's stopped the belt keeps
+going until `BackedUpQueue` 12 raw meat wait at the grill input, then the stump fills to the butcher's 8. Verified
+with all tables held full: grill output 16, grill input 14, stump 8, workers waiting with their stacks.
 **Verified (solo, 2026-12-07):** fresh-save buy-out by the bot; leave mid-payment (Worker1 240/340) and rejoin on
 plot 2 kept `PadProgress` and `Unlocks` (walk speed 22, next pads shown); with everything bought the camp earned
-$11.2/s with the player standing still. Not verifiable solo: a second player paying into your pads (the drain only
+$11.2/s with the player standing still (before the side tables). Not verifiable solo: a second player paying into your pads (the drain only
 reads pads in the payer's own plot, `ZoneManager:GetCurrentPad` + `PlotManager:IsOwner`; unowned plots show no pads).
 
 **Out:** the guide arrow to the cheapest pad (M7, one guide system), the NEXT transition (M5: the NEXT pad takes
-1800 and does nothing yet), worker visuals (separate task), pad icons (only a text label for now).
+5100 and does nothing yet), worker art, pad icons (only a text label for now).
 
 **Guide playtest (2026-12-07, bought-out save, checked against the vault Playbook + Game Balancing):** the camp earns
 $11/s with nobody playing (confirmed cap). Table stock 398 → 403 in 10 s: workers out-deliver the table, so the table
@@ -441,6 +466,13 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: M4 playtest fixes. Side tables are upgrades again (user's call): `FeedingTable1/3` in the level-1 list,
+  their fence gaps open on purchase (`OpenedBy` logs), horde and fence rebuild. Table stock cap (`TableStockFactor` 2),
+  workers wait for room, red flash on a full table. Grill `OutputCap` 16 + belt `BackedUpQueue` 12 so a backup stacks
+  raw meat at the grill (user's call). Faster butcher/stump/belt (0.15 s), Fast Grill ×3. Prices 100 × 1.43, bot
+  buy-out 19:37, first pad 88 s. Pile on a log scale with bigger bills. Worker visuals (`WorkerController`). Cmdr
+  `unlock` and `givesessioncash` (user's request). Place v92.
 
 - 2026-12-07: M4 built. Unlock pads (`UnlockManager`/`UnlockController`/`UnlockConfig`, bridge `UnlockBought`),
   stump in every plot (chopped by hand; `MachineConfig.Grill.Input` → `RawMeat`), stat upgrades (`shared/Upgrades`),

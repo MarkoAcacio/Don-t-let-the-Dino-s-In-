@@ -34,6 +34,9 @@ function CustomerManager:OnStart()
 	if CustomerConfig.EatInterval <= 0 then
 		warn("CustomerManager: CustomerConfig.EatInterval must be positive")
 	end
+	if CustomerConfig.TableStockFactor <= 0 then
+		warn("CustomerManager: CustomerConfig.TableStockFactor must be positive")
+	end
 	ZoneManager.Ticked:Connect(function(dt: number)
 		self:_Tick(dt)
 	end)

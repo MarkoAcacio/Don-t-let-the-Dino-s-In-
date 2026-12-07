@@ -62,6 +62,9 @@ type Slot = {
 
 type Crowd = {
 	Plot: Model,
+	-- The camp's tables changed (a side table bought, or a wipe): rebuilt on the next check.
+	Stale: boolean,
+	TablePads: { BasePart },
 	PlotFrame: CFrame,
 	GroundY: number,
 	Species: Species,
@@ -156,6 +159,19 @@ function CrowdController:OnStart()
 	folder.Parent = Workspace
 	self._folder = folder
 
+	local function onTableChanged(pad: Instance)
+		if Pads.GetType(pad) ~= "Table" then
+			return
+		end
+		for plot, crowd in self._crowds do
+			if Pads.GetPlot(pad) == plot or table.find(crowd.TablePads, pad :: BasePart) then
+				crowd.Stale = true
+			end
+		end
+	end
+	CollectionService:GetInstanceAddedSignal(ZoneConfig.Tag):Connect(onTableChanged)
+	CollectionService:GetInstanceRemovedSignal(ZoneConfig.Tag):Connect(onTableChanged)
+
 	local sinceCheck = math.huge
 	RunService.Heartbeat:Connect(function(dt)
 		sinceCheck += dt
@@ -187,12 +203,13 @@ function CrowdController:_UpdateCrowds()
 		local claimed = plot:GetAttribute(ThreatConfig.StateAttribute) ~= nil
 		local distance = (plot:GetPivot().Position - root.Position).Magnitude
 		local crowd = self._crowds[plot]
-		if claimed and distance <= ThreatConfig.VisualRadius and not crowd then
-			crowd = self:_Build(plot)
-		elseif crowd and (not claimed or distance > ThreatConfig.VisualRadius) then
+		if crowd and (not claimed or distance > ThreatConfig.VisualRadius or crowd.Stale) then
 			crowd.Trove:Destroy()
 			self._crowds[plot] = nil
 			crowd = nil
+		end
+		if claimed and distance <= ThreatConfig.VisualRadius and not crowd then
+			crowd = self:_Build(plot)
 		end
 		if crowd then
 			crowd.Animate = distance <= CreatureConfig.AnimateRadius
@@ -312,6 +329,8 @@ function CrowdController:_Build(plot: Model): Crowd?
 	local trove = Trove.new()
 	local crowd: Crowd = {
 		Plot = plot,
+		Stale = false,
+		TablePads = tablePads,
 		PlotFrame = plotFrame,
 		GroundY = areaLocal.Y + area.Size.Y / 2,
 		Species = species,

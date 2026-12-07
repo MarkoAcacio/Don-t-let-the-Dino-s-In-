@@ -158,8 +158,16 @@ function CarryManager:_OnDeposit(player: Player, content: any)
 	if not item or amount <= 0 or Pads.GetInputItem(pad, getLevel(player)) ~= item then
 		return
 	end
+	-- Tables stop at their cap; the client flashes instead of depositing, so only a race lands here.
+	local function room(): number
+		if Pads.GetType(pad) ~= "Table" then
+			return amount
+		end
+		local cap = Upgrades.GetTableCap(DataManager:Get(player, "LevelState"), getLevel(player))
+		return math.clamp(cap - Pads.GetCount(pad), 0, amount)
+	end
 	if ZoneManager:IsOnPad(player, pad) then
-		ZoneManager:AddCount(pad, amount)
+		ZoneManager:AddCount(pad, room())
 		return
 	end
 	-- The server sees the character a moment late; give it one more look before refusing. Not in the player's
@@ -170,7 +178,7 @@ function CarryManager:_OnDeposit(player: Player, content: any)
 			return
 		end
 		if Pads.GetInputItem(pad, getLevel(player)) == item and ZoneManager:IsOnPad(player, pad) then
-			ZoneManager:AddCount(pad, amount)
+			ZoneManager:AddCount(pad, room())
 		end
 	end)
 end

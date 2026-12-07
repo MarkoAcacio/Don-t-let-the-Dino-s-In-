@@ -325,7 +325,10 @@ function CarryController:_Step(dt: number)
 	elseif count > 0 and self._item ~= nil then
 		local target = if padType == "CashPile" then self:_GetEmptiestTable(plot) else pad
 		local accepts = target and Pads.GetInputItem(target, level)
-		if target and accepts == self._item then
+		-- A table past its stock cap refuses the stack like a wrong item.
+		local full = target ~= nil and Pads.GetType(target) == "Table"
+			and Pads.GetCount(target) + count > Upgrades.GetTableCap(DataController:Get("LevelState"), level)
+		if target and accepts == self._item and not full then
 			self:_Deposit(target)
 		elseif target and accepts ~= nil and self._flashedPad ~= pad then
 			self._flashedPad = pad

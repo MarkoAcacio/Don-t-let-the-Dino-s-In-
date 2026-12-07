@@ -23,6 +23,7 @@ local PlotManager
 local ZoneManager
 
 type Spot = { Model: Model, Parent: Instance, Base: BasePart }
+type Opening = { Instance: Instance, Parent: Instance, Id: string }
 
 -- Unlock pads: shows the next pads of the owner's level, drains the wallet into the one they stand on (partial
 -- payments persist in LevelState.PadProgress), records buys in LevelState.Unlocks, clones bought templates into the
@@ -33,6 +34,7 @@ local UnlockManager = {
 
 	_spots = {} :: { [Model]: { [string]: Spot } },
 	_clones = {} :: { [Model]: { [string]: Model } },
+	_openings = {} :: { [Model]: { Opening } },
 	_templates = nil :: Instance?,
 	_troves = {} :: { [Player]: Trove.Trove },
 	_boughtBridge = nil :: any,
@@ -238,6 +240,10 @@ function UnlockManager:_Refresh(plot: Model)
 		end
 	end
 
+	for _, opening in self._openings[plot] or {} do
+		opening.Instance.Parent = if unlocks[opening.Id] then nil else opening.Parent
+	end
+
 	for name, spot in spots do
 		local entry = shown[name]
 		spot.Base:SetAttribute(UnlockConfig.IdAttribute, entry and entry.Id)
@@ -254,9 +260,11 @@ function UnlockManager:_CollectSpots()
 		return
 	end
 	local names: { [string]: true } = {}
+	local ids: { [string]: true } = {}
 	for _, entries in UnlockConfig.Levels do
 		for _, entry in entries do
 			names[entry.Spot] = true
+			ids[entry.Id] = true
 		end
 	end
 	for _, plot in plots:GetChildren() do
@@ -278,6 +286,19 @@ function UnlockManager:_CollectSpots()
 			model.Parent = nil
 		end
 		self._spots[plot] = spots
+
+		local openings: { Opening } = {}
+		for _, instance in plot:GetDescendants() do
+			local id = instance:GetAttribute(UnlockConfig.OpensAttribute)
+			if typeof(id) ~= "string" then
+				continue
+			end
+			if not ids[id] then
+				warn(`UnlockManager: {instance:GetFullName()} {UnlockConfig.OpensAttribute} "{id}" is no UnlockConfig entry`)
+			end
+			table.insert(openings, { Instance = instance, Parent = instance.Parent :: Instance, Id = id })
+		end
+		self._openings[plot] = openings
 	end
 end
 

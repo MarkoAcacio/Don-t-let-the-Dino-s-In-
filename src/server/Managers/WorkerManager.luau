@@ -108,15 +108,16 @@ function WorkerManager:_Tick()
 			continue
 		end
 		local level = DataManager:Get(player, "Level") or 1
-		local hired = Upgrades.Count(DataManager:Get(player, "LevelState"), level, "Worker")
-		self:_SetCount(plot, math.min(hired, WorkerConfig.Max), now)
+		local levelState = DataManager:Get(player, "LevelState")
+		local cap = Upgrades.GetTableCap(levelState, level)
+		self:_SetCount(plot, math.min(Upgrades.Count(levelState, level, "Worker"), WorkerConfig.Max), now)
 		for index, worker in self._workers[plot] do
-			self:_Step(plot, index, worker, length / WorkerConfig.Speed, now)
+			self:_Step(plot, index, worker, length / WorkerConfig.Speed, cap, now)
 		end
 	end
 end
 
-function WorkerManager:_Step(plot: Model, index: number, worker: Worker, walkTime: number, now: number)
+function WorkerManager:_Step(plot: Model, index: number, worker: Worker, walkTime: number, cap: number, now: number)
 	local elapsed = now - worker.Since
 	local function enter(phase: Phase, carry: number)
 		worker.Phase = phase
@@ -124,7 +125,13 @@ function WorkerManager:_Step(plot: Model, index: number, worker: Worker, walkTim
 		worker.Carry = carry
 		self:_Write(plot, index, worker)
 	end
-	if worker.Phase == "Load" and elapsed >= WorkerConfig.LoadTime then
+	-- The emptiest table and its room left, only for the phases that need them.
+	local function findRoom(): (BasePart?, number)
+		local target = Pads.GetEmptiestTable(ZoneManager:GetPads(plot))
+		return target, if target then math.max(0, cap - Pads.GetCount(target)) else 0
+	end
+	-- Waits at the grill output while every table is full.
+	if worker.Phase == "Load" and elapsed >= WorkerConfig.LoadTime and select(2, findRoom()) > 0 then
 		local output = MachineManager:FindPad(plot, "MachineOutput", WorkerConfig.From)
 		local taken = if output then ZoneManager:TakeCount(output, WorkerConfig.Capacity) else 0
 		if taken > 0 then
@@ -133,10 +140,17 @@ function WorkerManager:_Step(plot: Model, index: number, worker: Worker, walkTim
 	elseif worker.Phase == "Out" and elapsed >= walkTime then
 		enter("Unload", worker.Carry)
 	elseif worker.Phase == "Unload" and elapsed >= WorkerConfig.UnloadTime then
-		local target = Pads.GetEmptiestTable(ZoneManager:GetPads(plot))
-		if target then
-			ZoneManager:AddCount(target, worker.Carry)
+		local target, room = findRoom()
+		if not target or room <= 0 then
+			return
+		end
+		local given = math.min(room, worker.Carry)
+		ZoneManager:AddCount(target, given)
+		if given == worker.Carry then
 			enter("Back", 0)
+		else
+			worker.Carry -= given
+			self:_Write(plot, index, worker)
 		end
 	elseif worker.Phase == "Back" and elapsed >= walkTime then
 		enter("Load", 0)

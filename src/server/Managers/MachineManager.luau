@@ -31,6 +31,11 @@ function MachineManager:OnStart()
 	if not MachineConfig.Machines[MachineConfig.ButcherMachine] then
 		warn(`MachineManager: ButcherMachine "{MachineConfig.ButcherMachine}" is not in MachineConfig.Machines`)
 	end
+	for id, machine in MachineConfig.Machines do
+		if typeof(machine.OutputCap) ~= "number" or machine.OutputCap < 0 then
+			warn(`MachineManager: machine "{id}" needs an OutputCap of 0 (no cap) or more`)
+		end
+	end
 	-- Deferred until ZoneManager's OnStart has indexed the pads.
 	task.defer(self._ValidatePlots, self)
 	ZoneManager.Ticked:Connect(function(dt: number)
@@ -53,6 +58,14 @@ function MachineManager:_ValidatePlots()
 			end
 		end
 	end
+end
+
+-- The machine's output is at its OutputCap (0 = no cap), so it stops cooking.
+function MachineManager:IsBlocked(input: BasePart, output: BasePart?): boolean
+	local machine = MachineConfig.Machines[input:GetAttribute(ZoneConfig.MachineAttribute) :: any]
+	local out = output or self:FindOutput(input)
+	local cap = machine and machine.OutputCap
+	return out ~= nil and typeof(cap) == "number" and cap > 0 and Pads.GetCount(out) >= cap
 end
 
 -- The machine's output pad in the same plot.
@@ -100,10 +113,13 @@ function MachineManager:_Tick(dt: number)
 			end
 		end
 
+		if self:IsBlocked(input, output) then
+			continue
+		end
 		local cookTime = Upgrades.GetCookTime(levelState, level, machineId)
 		local timer = (self._timers[input] or 0) + dt
 		-- A loop, so a long tick (server hitch) still cooks every item that was due.
-		while timer >= cookTime and ZoneManager:TakeCount(input, 1) > 0 do
+		while timer >= cookTime and not self:IsBlocked(input, output) and ZoneManager:TakeCount(input, 1) > 0 do
 			timer -= cookTime
 			ZoneManager:AddCount(output, 1)
 		end

@@ -4,6 +4,9 @@ local CustomerConfig = {
 	-- [TUNE] Seconds for a feeding table to eat one item. 0.45 = a full stack of 8 gone in ~3.6 s (user's call: eating
 	-- feels instant, like pickup and delivery).
 	EatInterval = 0.45,
+	-- [TUNE] A table holds at most this many times the owner's stack capacity; past it players can't deposit (red
+	-- flash) and workers wait at the grill output, so stock never piles up and the tables can run dry.
+	TableStockFactor = 2,
 
 	-- Dino horde (client visuals only; the server keeps no dinos). LevelConfig CrowdSize dinos fill rows across the
 	-- camp's CrowdArea, front row first, each row a step further back from the fence.

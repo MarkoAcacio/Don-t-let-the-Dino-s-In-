@@ -9,9 +9,11 @@
 --   Worker       hires one carrier (WorkerConfig)
 --   Butcher      the stump works on its own (MachineConfig.ButcherMachine)
 --   Conveyor     clones `Template` and runs the belt (ConveyorConfig)
+--   Table        clones `Template`, a feeding table whose Top is a Table pad
 --   Next         the NEXT pad; does nothing until M5
 -- `Template` (optional) is a Model in ServerStorage.PlotUnlocks, stored plot-local, cloned into the plot once bought.
--- `Label` is shown on the pad.
+-- `Label` is shown on the pad. Anything in a plot with an `OpensAttribute` naming an entry's Id (the fence logs in a
+-- side table's gap) is taken out of the plot once that entry is bought.
 export type Entry = {
 	Id: string,
 	Spot: string,
@@ -28,7 +30,8 @@ local function entry(fields: Entry): Entry
 end
 
 local UnlockConfig = {
-	Types = table.freeze({ "Capacity", "WalkSpeed", "MachineSpeed", "Worker", "Butcher", "Conveyor", "Next" }),
+	Types = table.freeze({ "Capacity", "WalkSpeed", "MachineSpeed", "Worker", "Butcher", "Conveyor", "Table", "Next" }),
+	OpensAttribute = "OpenedBy",
 	VisibleCount = 2,
 	-- [TUNE] Seconds a pad takes to drain its full price (when the wallet covers it).
 	DrainTime = 1.5,
@@ -78,19 +81,21 @@ local UnlockConfig = {
 	TickSound = "PadTick",
 	BuySound = "PadBought",
 
-	-- [TUNE] Prices: geometric, 170 × 1.3 per pad, from tools/income_sim.py and a measured bot run (GAME_CONTEXT M4).
+	-- [TUNE] Prices: geometric, 100 × 1.43 per pad, from tools/income_sim.py and a measured bot run (GAME_CONTEXT M4).
 	Levels = table.freeze({
 		[1] = table.freeze({
-			entry({ Id = "Capacity1", Spot = "UpgradePad1", Type = "Capacity", Effect = 4, Price = 170, Label = "+4 STACK" }),
-			entry({ Id = "Boots", Spot = "UpgradePad2", Type = "WalkSpeed", Effect = 6, Price = 220, Label = "BOOTS" }),
-			entry({ Id = "Worker1", Spot = "UpgradePad3", Type = "Worker", Price = 290, Label = "WORKER" }),
-			entry({ Id = "Butcher", Spot = "HireButcherPad", Type = "Butcher", Price = 370, Label = "BUTCHER" }),
-			entry({ Id = "Conveyor", Spot = "ConveyorPad", Type = "Conveyor", Template = "Conveyor", Price = 490, Label = "CONVEYOR" }),
-			entry({ Id = "GrillSpeed", Spot = "UpgradePad4", Type = "MachineSpeed", Machine = "Grill", Effect = 1, Price = 630, Label = "FAST GRILL" }),
-			entry({ Id = "Worker2", Spot = "UpgradePad3", Type = "Worker", Price = 820, Label = "WORKER" }),
-			entry({ Id = "Capacity2", Spot = "UpgradePad1", Type = "Capacity", Effect = 4, Price = 1100, Label = "+4 STACK" }),
-			entry({ Id = "Worker3", Spot = "UpgradePad3", Type = "Worker", Price = 1400, Label = "WORKER" }),
-			entry({ Id = "NextSection", Spot = "NextSectionPad", Type = "Next", Price = 1800, Label = "NEXT" }),
+			entry({ Id = "Capacity1", Spot = "UpgradePad1", Type = "Capacity", Effect = 4, Price = 100, Label = "+4 STACK" }),
+			entry({ Id = "Boots", Spot = "UpgradePad2", Type = "WalkSpeed", Effect = 6, Price = 140, Label = "BOOTS" }),
+			entry({ Id = "Worker1", Spot = "UpgradePad3", Type = "Worker", Price = 200, Label = "WORKER" }),
+			entry({ Id = "Butcher", Spot = "HireButcherPad", Type = "Butcher", Price = 290, Label = "BUTCHER" }),
+			entry({ Id = "Conveyor", Spot = "ConveyorPad", Type = "Conveyor", Template = "Conveyor", Price = 420, Label = "CONVEYOR" }),
+			entry({ Id = "FeedingTable1", Spot = "UpgradePad1", Type = "Table", Template = "FeedingTable1", Price = 600, Label = "TABLE" }),
+			entry({ Id = "GrillSpeed", Spot = "UpgradePad4", Type = "MachineSpeed", Machine = "Grill", Effect = 2, Price = 860, Label = "FAST GRILL" }),
+			entry({ Id = "Worker2", Spot = "UpgradePad3", Type = "Worker", Price = 1200, Label = "WORKER" }),
+			entry({ Id = "FeedingTable3", Spot = "UpgradePad2", Type = "Table", Template = "FeedingTable3", Price = 1700, Label = "TABLE" }),
+			entry({ Id = "Capacity2", Spot = "UpgradePad1", Type = "Capacity", Effect = 4, Price = 2500, Label = "+4 STACK" }),
+			entry({ Id = "Worker3", Spot = "UpgradePad3", Type = "Worker", Price = 3600, Label = "WORKER" }),
+			entry({ Id = "NextSection", Spot = "NextSectionPad", Type = "Next", Price = 5100, Label = "NEXT" }),
 		}),
 	}),
 }

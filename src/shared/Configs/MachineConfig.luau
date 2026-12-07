@@ -5,14 +5,16 @@ local MachineConfig = {
 	-- owner stands at its input or output pad (chopping by hand), until the Butcher upgrade is bought.
 	Machines = table.freeze({
 		-- [TUNE] CookTime: seconds per item.
-		Stump = table.freeze({ Input = "Chicken", Output = "RawMeat", CookTime = 0.25, Manual = true }),
-		Grill = table.freeze({ Input = "RawMeat", Output = "Cooked", CookTime = 0.4, Manual = false }),
+		-- OutputCap: the machine stops while this many items wait at its output, so a backup (full tables) shows as
+		-- raw items stacking at its input (user's call) instead of a hidden pile of cooked food.
+		Stump = table.freeze({ Input = "Chicken", Output = "RawMeat", CookTime = 0.15, Manual = true, OutputCap = 0 }),
+		Grill = table.freeze({ Input = "RawMeat", Output = "Cooked", CookTime = 0.4, Manual = false, OutputCap = 16 }),
 	}),
 	-- The machine the Butcher upgrade runs. The butcher also fetches a chicken from the coop every ButcherInterval
 	-- seconds while fewer than ButcherBuffer items wait at the stump (input + output).
 	ButcherMachine = "Stump",
 	-- [TUNE]
-	ButcherInterval = 0.3,
+	ButcherInterval = 0.15,
 	ButcherBuffer = 8,
 
 	-- Items shown on a pad's display (grill input, output table, feeding tables); the real count can be higher.
