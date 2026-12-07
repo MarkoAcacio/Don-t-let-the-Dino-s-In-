@@ -43,6 +43,17 @@ function Pads.Contains(pad: BasePart, position: Vector3, slack: number): boolean
 		and offset.Y <= ZoneConfig.MaxHeight
 end
 
+-- The cash strip feeds the camp's tables (user's call); food goes to the one with the least stock.
+function Pads.GetEmptiestTable(pads: { BasePart }): BasePart?
+	local best: BasePart? = nil
+	for _, pad in pads do
+		if Pads.GetType(pad) == "Table" and (not best or Pads.GetCount(pad) < Pads.GetCount(best)) then
+			best = pad
+		end
+	end
+	return best
+end
+
 -- Where a pad's items sit: the "Top" of the table model the pad belongs to (and that model), else the pad itself.
 function Pads.GetSurface(pad: BasePart): (BasePart, Model?)
 	local parent = pad.Parent

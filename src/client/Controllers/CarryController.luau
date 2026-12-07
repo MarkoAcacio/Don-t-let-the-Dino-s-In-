@@ -16,6 +16,7 @@ local Trove = require(Packages.Trove)
 local Shared = ReplicatedStorage.Shared
 local Bridges = require(Shared.Bridges)
 local Pads = require(Shared.Pads)
+local Upgrades = require(Shared.Upgrades)
 local CarryConfig = require(Shared.Configs.CarryConfig)
 local PlotConfig = require(Shared.Configs.PlotConfig)
 local ZoneConfig = require(Shared.Configs.ZoneConfig)
@@ -168,7 +169,7 @@ function CarryController:_OnStackChanged()
 		end
 	end
 
-	local full = count >= CarryConfig.Capacity
+	local full = count >= self:_GetCapacity()
 	local label = self._maxLabel
 	if not full then
 		if label then
@@ -251,6 +252,10 @@ function CarryController:_AddPad(pad: Instance)
 	end
 end
 
+function CarryController:_GetCapacity(): number
+	return Upgrades.GetCapacity(DataController:Get("LevelState"), DataController:Get("Level") or 1)
+end
+
 function CarryController:_GetOwnPlot(): Model?
 	local plotId = player:GetAttribute(PlotConfig.PlayerPlotAttribute)
 	local plots = Workspace:FindFirstChild(PlotConfig.PlotsFolderName)
@@ -300,7 +305,7 @@ function CarryController:_Step(dt: number)
 			self:_Drop(root)
 			return
 		end
-		if item and (self._item == nil or self._item == item) and count < CarryConfig.Capacity then
+		if item and (self._item == nil or self._item == item) and count < self:_GetCapacity() then
 			self._pickupTimer += dt
 			if self._pickupTimer >= CarryConfig.PickupInterval then
 				self._pickupTimer = 0
@@ -313,7 +318,7 @@ function CarryController:_Step(dt: number)
 			self:_Drop(root)
 			return
 		end
-		local want = math.min(CarryConfig.Capacity - count, Pads.GetCount(pad))
+		local want = math.min(self:_GetCapacity() - count, Pads.GetCount(pad))
 		if not self._pending and item and (self._item == nil or self._item == item) and want > 0 then
 			self:_RequestPickup(pad, item, want, root)
 		end
@@ -329,17 +334,14 @@ function CarryController:_Step(dt: number)
 	end
 end
 
--- The cash strip feeds the camp's tables (user's call); food goes to the one with the least stock.
 function CarryController:_GetEmptiestTable(plot: Model): BasePart?
-	local best: BasePart? = nil
+	local pads = {}
 	for candidate, candidatePlot in self._pads do
-		if candidatePlot == plot and Pads.GetType(candidate) == "Table"
-			and (not best or Pads.GetCount(candidate) < Pads.GetCount(best))
-		then
-			best = candidate
+		if candidatePlot == plot then
+			table.insert(pads, candidate)
 		end
 	end
-	return best
+	return Pads.GetEmptiestTable(pads)
 end
 
 function CarryController:_RequestPickup(pad: BasePart, item: string, want: number, root: BasePart)

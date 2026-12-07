@@ -11,7 +11,7 @@ local ZoneConfig = {
 	-- Items on a pad (machine input/output, table stock); set by the server only.
 	CountAttribute = "Count",
 
-	PadTypes = table.freeze({ "Source", "MachineInput", "MachineOutput", "Table", "CashPile" }),
+	PadTypes = table.freeze({ "Source", "MachineInput", "MachineOutput", "Table", "CashPile", "Unlock" }),
 	-- Every plot's starting camp needs one of each.
 	RequiredPadTypes = table.freeze({ "Source", "MachineInput", "MachineOutput", "Table", "CashPile" }),
 

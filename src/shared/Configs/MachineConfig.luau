@@ -1,11 +1,19 @@
 --!strict
 
 local MachineConfig = {
-	-- Keyed by the pads' `MachineId`. Input/Output are CarryConfig.Items keys.
+	-- Keyed by the pads' `MachineId`. Input/Output are CarryConfig.Items keys. A Manual machine only works while its
+	-- owner stands at its input or output pad (chopping by hand), until the Butcher upgrade is bought.
 	Machines = table.freeze({
 		-- [TUNE] CookTime: seconds per item.
-		Grill = table.freeze({ Input = "Chicken", Output = "Cooked", CookTime = 0.4 }),
+		Stump = table.freeze({ Input = "Chicken", Output = "RawMeat", CookTime = 0.25, Manual = true }),
+		Grill = table.freeze({ Input = "RawMeat", Output = "Cooked", CookTime = 0.4, Manual = false }),
 	}),
+	-- The machine the Butcher upgrade runs. The butcher also fetches a chicken from the coop every ButcherInterval
+	-- seconds while fewer than ButcherBuffer items wait at the stump (input + output).
+	ButcherMachine = "Stump",
+	-- [TUNE]
+	ButcherInterval = 0.3,
+	ButcherBuffer = 8,
 
 	-- Items shown on a pad's display (grill input, output table, feeding tables); the real count can be higher.
 	DisplayMax = 12,

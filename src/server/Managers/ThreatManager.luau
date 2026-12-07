@@ -8,6 +8,7 @@ local Signal = require(Packages.Signal)
 
 local Shared = ReplicatedStorage.Shared
 local Pads = require(Shared.Pads)
+local Upgrades = require(Shared.Upgrades)
 local LevelConfig = require(Shared.Configs.LevelConfig)
 local ThreatConfig = require(Shared.Configs.ThreatConfig)
 
@@ -116,9 +117,8 @@ function ThreatManager:_InGrace(camp: Camp): boolean
 	if (DataManager:Get(owner, "Level") or 1) ~= ThreatConfig.GraceLevel then
 		return false
 	end
-	local levelState = DataManager:Get(owner, "LevelState")
-	local workers = if typeof(levelState) == "table" then levelState.Workers else 0
-	return (workers or 0) == 0 and os.clock() - camp.SessionStart < ThreatConfig.GraceSeconds
+	local workers = Upgrades.Count(DataManager:Get(owner, "LevelState"), ThreatConfig.GraceLevel, "Worker")
+	return workers == 0 and os.clock() - camp.SessionStart < ThreatConfig.GraceSeconds
 end
 
 function ThreatManager:_Tick(plot: Model, camp: Camp, dt: number)

@@ -10,6 +10,7 @@ local Trove = require(Packages.Trove)
 local Shared = ReplicatedStorage.Shared
 local Bridges = require(Shared.Bridges)
 local Pads = require(Shared.Pads)
+local Upgrades = require(Shared.Upgrades)
 local CarryConfig = require(Shared.Configs.CarryConfig)
 local LevelConfig = require(Shared.Configs.LevelConfig)
 local MachineConfig = require(Shared.Configs.MachineConfig)
@@ -32,7 +33,11 @@ local function getLevel(player: Player): number
 	return DataManager:Get(player, "Level") or 1
 end
 
-local function readRequest(content: any): (BasePart?, number?)
+local function getCapacity(player: Player): number
+	return Upgrades.GetCapacity(DataManager:Get(player, "LevelState"), getLevel(player))
+end
+
+local function readRequest(content: any, capacity: number): (BasePart?, number?)
 	if typeof(content) ~= "table" then
 		return nil, nil
 	end
@@ -43,7 +48,7 @@ local function readRequest(content: any): (BasePart?, number?)
 	if typeof(count) ~= "number" or count ~= count or count < 1 then
 		return nil, nil
 	end
-	return pad, math.min(math.floor(count), CarryConfig.Capacity)
+	return pad, math.min(math.floor(count), capacity)
 end
 
 function CarryManager:OnInit()
@@ -130,7 +135,7 @@ function CarryManager:_AccrueSources(dt: number)
 		else
 			budget.Amount += dt / CarryConfig.PickupInterval
 		end
-		budget.Amount = math.min(budget.Amount, CarryConfig.Capacity + CarryConfig.SourceSlack)
+		budget.Amount = math.min(budget.Amount, getCapacity(player) + CarryConfig.SourceSlack)
 	end
 end
 
@@ -142,13 +147,14 @@ function CarryManager:_OnDeposit(player: Player, content: any)
 	-- A deposit means the client's stack is now empty, whatever we credit; reset before any early return so a
 	-- refused deposit can't leave a budget the client no longer matches.
 	self._budgets[player] = { Item = nil, Amount = 0 }
-	local pad, count = readRequest(content)
+	local capacity = getCapacity(player)
+	local pad, count = readRequest(content, capacity)
 	local item = budget.Item
 	if not pad or not count or self:_IsRateLimited(player, Bridges.CarryDeposit) then
 		return
 	end
 
-	local amount = math.min(count, math.floor(budget.Amount), CarryConfig.Capacity)
+	local amount = math.min(count, math.floor(budget.Amount), capacity)
 	if not item or amount <= 0 or Pads.GetInputItem(pad, getLevel(player)) ~= item then
 		return
 	end
@@ -170,7 +176,8 @@ function CarryManager:_OnDeposit(player: Player, content: any)
 end
 
 function CarryManager:_OnPickup(player: Player, content: any): number
-	local pad, count = readRequest(content)
+	local capacity = getCapacity(player)
+	local pad, count = readRequest(content, capacity)
 	local budget = self._budgets[player]
 	if not pad or not count or not budget or self:_IsRateLimited(player, Bridges.CarryPickup) then
 		return 0
@@ -187,7 +194,7 @@ function CarryManager:_OnPickup(player: Player, content: any): number
 		budget.Item = item
 		budget.Amount = 0
 	end
-	local space = CarryConfig.Capacity - math.floor(budget.Amount)
+	local space = capacity - math.floor(budget.Amount)
 	local taken = ZoneManager:TakeCount(pad, math.min(count, space))
 	budget.Amount += taken
 	return taken

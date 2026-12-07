@@ -29,7 +29,7 @@ the writer lists below when it ships.
 | `Level` | number | `1` | no | Current camp level. |
 | `HighestLevelCleared` | number | `0` | no | For the camp map and jump-to-new-level. |
 | `Trophies` | table `{ [tostring(level)]: true }` | `{}` | no | Finished camps (trophy wall). String keys so it saves cleanly. |
-| `LevelState` | table `{ Unlocks, PadProgress, Workers }` | `{ Unlocks = {}, PadProgress = {}, Workers = 0 }` | no | Current camp only, reset on NEXT. `Unlocks[padId] = true`, `PadProgress[padId]` = paid so far. |
+| `LevelState` | table `{ Unlocks, PadProgress, Workers }` | `{ Unlocks = {}, PadProgress = {}, Workers = 0 }` | no | Current camp only, reset on NEXT. Keyed by the `UnlockConfig` entry `Id` (not the pad spot, which hosts several upgrades in turn): `Unlocks[id] = true` once paid in full, `PadProgress[id]` = cash paid so far (removed when bought). Written only by `UnlockManager`. Stats (capacity, walk speed, machine speed), the butcher, the conveyor and the worker count are all derived from `Unlocks` (`shared/Upgrades.luau`). **`Workers` is not written**: the worker count is the number of bought `Worker` entries; the key stays so old saves don't break. |
 | `Rebirths` | number | `0` | no | |
 | `Companions` | table `{ [uid]: { Id, Rarity } }` | `{}` | no | Owned chicks. |
 | `EquippedCompanions` | table `{ uid }` | `{}` | no | Equipped chick uids in slot order. |
@@ -135,6 +135,8 @@ DataController:Observe(key, fn(value)) -> connection   -- fires now (or on load)
   `DataController:Observe("Cash")`.
 - `CashTowerController`: bill tower on your back from `Cash` (log scale, `EconomyConfig.TowerBillsPerDecade`).
 - leaderstats show `Cash`.
+- `CarryController`: stack capacity from `LevelState.Unlocks` (`Upgrades.GetCapacity`), matching the server's check.
+- `UnlockController`: price left and fill per pad, from attributes the server sets (`UpgradeId`, `Price`, `Paid`).
 
 ### Where Cash changes
 
@@ -142,6 +144,7 @@ DataController:Observe(key, fn(value)) -> connection   -- fires now (or on load)
 | --- | --- | --- |
 | Cmdr `givecash <player> <amount>` (admin) | `+ amount` | Positive whole numbers only; the player must be in this server with data loaded. Does not touch `TotalCashEarned`. |
 | `CashManager` collect (walk the `CashPile` strip) | `+ pile` on `Cash` and `TotalCashEarned` | The pile is server state per player (not saved), filled by tables at `ProductValue × GetCashMultiplier`. |
+| `UnlockManager` (stand on a shown unlock pad) | `- step` each 0.1 s tick | Spend → give → refund in one non-yielding tick: `Increment(Cash, -step)` (step = price × dt / `UnlockConfig.DrainTime`, capped by the wallet and what's left), then `Set(LevelState)` with the new `PadProgress` / `Unlocks`; refunds `step` if the `Set` fails. |
 | `CashManager` on leave (`DataManager.PlayerLeaving`) | `+ pile` on `Cash` and `TotalCashEarned` | Pile → wallet on leave (user's call). Verified 2026-12-07: $15 pile + $60 wallet saved as Cash 75 / TotalCashEarned 75. Food still on tables or machines is lost on leave (not saved; table food abandoned, user's call 2026-12-07). |
 
 `Reconcile` recurses into nested tables, so **never remove a key that exists in a nested Template table**: it comes
@@ -163,6 +166,11 @@ updated by `DataManager:Set`, destroyed with the player's data. Keys listed ther
 template (asserted on server start).
 
 ## Changelog
+
+- 2026-12-07 — M4: `UnlockManager` writes `LevelState.Unlocks` / `PadProgress` (keyed by `UnlockConfig` entry id)
+  and spends `Cash` on unlock pads. `LevelState.Workers` is no longer read (`ThreatManager` grace now counts bought
+  `Worker` entries) and never written. No template changes. Verified: leave mid-payment and rejoin on another plot
+  keeps `PadProgress` (240/340) and `Unlocks` (walk speed 22, next pads shown).
 
 - 2026-12-07 — HUD cash label moved to the bottom-left (`HudConfig`). Table food on leave stays abandoned
   (user's call). No data changes.

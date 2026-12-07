@@ -15,11 +15,12 @@ local player = Players.LocalPlayer
 -- HUD: the wallet, bottom-left (above the thumbstick on touch). The fence is the only hunger indicator (user's call).
 local HudController = {}
 
-local function formatCash(amount: number): string
+function HudController.FormatCash(amount: number): string
 	local digits = tostring(math.floor(amount))
 	local grouped = digits:reverse():gsub("(%d%d%d)", "%1,"):reverse()
 	return "$" .. grouped:gsub("^,", "")
 end
+local formatCash = HudController.FormatCash
 
 function HudController:OnInit() end
 

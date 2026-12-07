@@ -153,7 +153,8 @@ function MusicController:StopMusic()
 end
 
 -- Plays a Sound from SoundService.SFX. at: a world position or a part to play from; nil plays it flat.
-function MusicController:PlaySFX(name: string, at: (Vector3 | BasePart)?)
+-- speed: multiplies the Sound's PlaybackSpeed (pitch).
+function MusicController:PlaySFX(name: string, at: (Vector3 | BasePart)?, speed: number?)
 	local template = getTemplate(self._sfxGroup, name)
 	if not template then
 		warn(`MusicController: no SFX "{name}" in SoundService.SFX`)
@@ -168,6 +169,7 @@ function MusicController:PlaySFX(name: string, at: (Vector3 | BasePart)?)
 
 	local sound = template:Clone()
 	sound.SoundGroup = self._sfxGroup
+	sound.PlaybackSpeed *= speed or 1
 	-- PlayOnRemove lets the engine play and clean up the one-shot, so nothing waits on Ended.
 	sound.PlayOnRemove = true
 

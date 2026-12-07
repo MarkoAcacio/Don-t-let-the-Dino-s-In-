@@ -13,7 +13,8 @@ local Template = {
 	HighestLevelCleared = 0,
 	-- Finished camps: { [tostring(level)]: true }.
 	Trophies = table.freeze({}),
-	-- Current camp only; reset on NEXT. Unlocks/PadProgress: { [padId]: true / paid so far }.
+	-- Current camp only; reset on NEXT. Unlocks/PadProgress: { [UnlockConfig entry Id]: true / paid so far }.
+	-- Workers is unused: the worker count is the bought Worker entries (shared/Upgrades).
 	LevelState = table.freeze({
 		Unlocks = table.freeze({}),
 		PadProgress = table.freeze({}),
