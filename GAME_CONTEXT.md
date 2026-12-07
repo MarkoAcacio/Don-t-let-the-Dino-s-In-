@@ -67,7 +67,7 @@ Key mechanics (details in the GDD §5):
   character's parts are put in it on the client). Bridge `CarryDrop` empties the server budget.
   **Wrong item** on a machine input or table: the pad (and its table) flashes red for 0.4 s, nothing moves.
   **Full stack:** "MAX" above the stack at `CarryConfig.Capacity`.
-  **Juice hooks (no effects yet, M9):** `CarryController.ItemPickedUp`, `.ItemDeposited`, `.WrongItem`,
+  **Juice hooks (sounds hooked 2026-12-07, VFX M9):** `CarryController.ItemPickedUp`, `.ItemDeposited`, `.WrongItem`,
   `MachineController.CookFinished`, `CashTowerController.CashCollected`.
 - **Items:** `Chicken` (coop, `Assets.BaseColored`), `RawMeat` (butchered, `Assets.Models.RawChicken`), `Cooked`
   (`Assets.Models.CookedSkewer`: one grill skewer, stick + 3 meat cubes unioned into one part, so raw and cooked
@@ -265,7 +265,7 @@ into the project file.
 | 37 | Contextual offers | | | | not started |
 | 38 | Analytics funnels | | | | not started |
 | 39 | HUD | — | `HudController` | `HudConfig` | cash label bottom-left (2026-12-07), raised above the thumbstick on touch (checked iPhone 17 Pro, iPad Pro 13", PC); font = default TextLabel family, weight Black; no hunger bar (the fence shows it); rest of the HUD later |
-| 40 | Audio and juice | `SoundManager` (bridge `PlaySound`) | `MusicController` | `SoundConfig` | sound player built (2026-12-07): BGM crossfade + one-shot SFX (flat, at a position or a part); no sound ids yet |
+| 40 | Audio and juice | `SoundManager` (bridge `PlaySound`) | `MusicController` | `SoundConfig` | first sound pass (2026-12-07): BGM `Camp` loops from join; SFX on the juice signals (pickup, deposit, cook, cash collect, wrong item, fence Breaking roar, back-to-Calm chime); per-sound `Cooldown` (pickup 0.3 s, cook 1.2 s, wrong item 0.5 s); `SoundService.Music` / `SoundService.SFX` SoundGroups; ids load in Studio, not yet heard in a playtest. M9: music per level, dino growls/footsteps, UI clicks, mix balancing |
 | 41 | Mobile pass | | | | not started |
 | 42 | Camera (top-down follow, zoom limits, occlusion fade) | — | `CameraController` | `CameraConfig` | built: follow + zoom, looks from the back toward the fence (flipped 2026-12-13); occlusion fade waits for M9 |
 | 43 | Camp work-area barrier (owner only) | `PlotManager` | | `PlotConfig` | half: Studio `FenceWall` blocks players at the fence line (`PlayerBarrier` group); owner-only entry not started |
@@ -306,7 +306,12 @@ anchored, non-colliding; LookVector = front). Each `DinoFence` is `ModelStreamin
 items took 100 → 65 and put $30 on the pile; at grace end the fence broke, the pile went $30 → $21, the wallet stayed;
 10 s later Calm at 30. Raptors rushed to within 4 studs of the table and returned; the fence hid during the break.
 
-**Open for later:** order bubbles over tables (GDD §5.4), alarm sound and other audio (M9), the "Feast Bomb" offer
+**Guide playtest (2026-12-07): the fence bend doesn't read.** At hunger 86 (Breaking) posts tilt only 3.8–6.5°
+(the wave formula halves the 14° max on average), the fence is ~2.5 studs tall so the top moves ~0.2 studs, and it
+leans toward the camp = toward the camera, which looks mostly along it, so the lean is foreshortened. On screen the
+fence only changes colour. The horde reads well.
+
+**Open for later:** order bubbles over tables (GDD §5.4), more audio (M9; the Breaking roar is in), the "Feast Bomb" offer
 (M8), bigger dinos per level (M5).
 
 ### M2 scope (lean, for the ~Dec 27 target)
@@ -362,6 +367,10 @@ food on tables/machines is lost when you leave (only the pile converts; decide w
 - Human campers as customers (2026-12-02): too close to the reference's fantasy. Dinosaurs instead.
 
 ## Changelog
+
+- 2026-12-07: First sound pass: `SoundConfig` filled (1 BGM + 7 SFX, free Creator Store ids, all load in Studio),
+  `MusicController` plays them on the juice signals, puts them in `SoundService.Music` / `.SFX` SoundGroups and
+  throttles repeats with a per-sound `Cooldown` (8 fast pickups → ~3 pops).
 
 - 2026-12-07: M2/M3 polish. Food delivered on the cash strip (`FeedingTable2.Top` is now the `Table` pad, `DropOff`
   deleted; `Pads.IsStandable`, `ZoneManager:IsOnPad` checks the strip for tables). `FeedingTable2` scaled 0.6 → 0.8
